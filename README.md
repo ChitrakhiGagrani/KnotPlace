@@ -30,9 +30,12 @@ At an outdoor or semi-enclosed Indian winter wedding:
   - Paste raw text lines (e.g., family headcount, wheelchair/elderly tags, rival uncle names) to parse and add families cleanly into the studio.
 - **2D Konva CAD + 3D R3F Split Studio (`src/components/editor2d/`, `src/components/simulator3d/`)**:
   - **2D Konva**: Drag & rotate round/rectangular tables and fixtures (`mandap`, `door`, `window`, `heater`, `dj`, `pillar`, `buffet`, `exit`) with solid-object overlap checks, multi-select align/duplicate, and thermal/group overlays.
-  - **3D Walkthrough**: `@react-three/fiber` + `@react-three/drei` scene featuring an ornate Mandap, glowing brass heaters, animated cold-draught particles, instanced chairs (`ChairsInstanced3D`), thermal floor texture, 3D rivalry arcs, and a dynamic **First-Person Seat POV** (`y = 1.25m` eye-level view facing the Mandap with live pillar/table occlusion, seat cycling, and 360° look-around).
-- **Persistence, Backup & Export (`src/store/persistence.ts`, `src/engine/exportUtils.ts`)**:
+  - **3D Walkthrough**: `@react-three/fiber` + `@react-three/drei` scene featuring an ornate Mandap, glowing brass heaters, animated cold-draught particles, instanced chairs (`ChairsInstanced3D`), thermal floor texture, 3D rivalry arcs, and a dynamic **First-Person Seat POV** (`y = 1.25m` eye-level view facing the Mandap with live guest nameplate, 1-click **Worst View** sightline jump, seat cycling, and 360° look-around).
+- **4-Step Judge Demo Walkthrough (`src/components/DemoTourOverlay.tsx`)**:
+  - Built-in TopBar **Demo** launcher walking judges step-by-step through 400-guest Auto-Seat → Winter Gale + Heater Outage chaos → Surgical Repair → First-Person 3D Seat POV.
+- **Persistence, Backup, Code Splitting & Deployment Config**:
   - Debounced `localStorage` auto-save (`400 ms`), **Full JSON Backup Restore**, **Layout-Only Import**, **CSV Seating Directory Export**, and **Print Banquet Chart**.
+  - Route-level lazy loading for `/studio` + Vite `manualChunks` (`react-vendor`, `konva-vendor`, `three-vendor`) + [`amplify.yml`](./amplify.yml). For AWS Cloud & Step Functions setup steps, see [next step.md](./next%20step.md).
 
 ---
 

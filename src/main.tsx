@@ -1,10 +1,11 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import './index.css';
-import App from './App';
 import { LandingPage } from './landing/LandingPage';
 import { hydrateWorkspaceFromStorage, initWorkspacePersistence } from './store/persistence';
+
+const StudioApp = lazy(() => import('./App'));
 
 hydrateWorkspaceFromStorage();
 initWorkspacePersistence();
@@ -14,7 +15,20 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/studio" element={<App />} />
+        <Route
+          path="/studio"
+          element={
+            <Suspense
+              fallback={
+                <div className="h-screen w-screen flex items-center justify-center bg-[#090B10] text-zinc-200 text-sm font-medium">
+                  Loading KnotPlace 2D &amp; 3D Studio...
+                </div>
+              }
+            >
+              <StudioApp />
+            </Suspense>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

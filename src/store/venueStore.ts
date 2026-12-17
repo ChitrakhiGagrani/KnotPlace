@@ -157,7 +157,14 @@ interface VenueStoreState {
   seatPovChairIndex: number | null;
   seatPovRecenterNonce: number;
 
+  // Guided 4-step judge demo walkthrough state
+  isDemoTourOpen: boolean;
+  demoTourStep: number;
+
   setViewMode: (mode: ViewMode) => void;
+  openDemoTour: () => void;
+  closeDemoTour: () => void;
+  setDemoTourStep: (step: number) => void;
   enterSeatPov: (tableId: string, chairIndex?: number | null) => void;
   setSeatPovChairIndex: (chairIndex: number) => void;
   recenterSeatPov: () => void;
@@ -250,8 +257,13 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
   seatPovTableId: null,
   seatPovChairIndex: null,
   seatPovRecenterNonce: 0,
+  isDemoTourOpen: false,
+  demoTourStep: 0,
 
   setViewMode: (viewMode) => set({ viewMode }),
+  openDemoTour: () => set({ isDemoTourOpen: true, demoTourStep: 0 }),
+  closeDemoTour: () => set({ isDemoTourOpen: false }),
+  setDemoTourStep: (demoTourStep) => set({ demoTourStep }),
   enterSeatPov: (tableId, chairIndex = null) =>
     set((s) => {
       const exists = s.venue.tables.some((t) => t.id === tableId);

@@ -1,4 +1,5 @@
 import { Fixture, Hall, Table } from '../types/venue';
+import type { TableSpatialMetrics } from '../engine/spatialScore';
 import { getTableChairTransforms } from './geometry';
 
 export const GUEST_EYE_HEIGHT_M = 1.25;
@@ -96,4 +97,26 @@ export function computeSeatPovPose(
     seatIndex: resolvedIdx,
     totalSeats,
   };
+}
+
+/**
+ * Finds the table with the lowest Mandap visibility (e.g., occluded by a pillar or L-wall),
+ * ideal for demonstrating sightline blockage in First-Person 3D Seat POV.
+ */
+export function findWorstSightlineTable(
+  tables: Table[],
+  metricsMap: Record<string, TableSpatialMetrics>
+): Table | null {
+  if (tables.length === 0) return null;
+  let worst = tables[0];
+  let worstVis = metricsMap[worst.id]?.mandapVisibility ?? 1;
+  for (let i = 1; i < tables.length; i++) {
+    const t = tables[i];
+    const vis = metricsMap[t.id]?.mandapVisibility ?? 1;
+    if (vis < worstVis) {
+      worstVis = vis;
+      worst = t;
+    }
+  }
+  return worst;
 }

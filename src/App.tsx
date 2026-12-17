@@ -15,6 +15,7 @@ import { CanvasFloatingDock } from './components/CanvasFloatingDock';
 import { GuestManagerModal } from './components/GuestManagerModal';
 import { QuickRsvpModal } from './components/QuickRsvpModal';
 import { ConflictOverflowDrawer } from './components/ConflictOverflowDrawer';
+import { DemoTourOverlay } from './components/DemoTourOverlay';
 import { Venue2DCanvas } from './components/editor2d/Venue2DCanvas';
 import { Venue3DCanvas } from './components/simulator3d/Venue3DCanvas';
 import { useVenueStore } from './store/venueStore';
@@ -229,6 +230,7 @@ export const App: React.FC = () => {
       <GuestManagerModal />
       <QuickRsvpModal />
       <ConflictOverflowDrawer />
+      <DemoTourOverlay />
 
       {/* Surgical Repair Diff Card (docked cleanly clear of bottom dock & inspector) */}
       {lastRepairDiff && (

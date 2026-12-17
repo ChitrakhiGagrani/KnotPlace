@@ -14,6 +14,7 @@ import {
   Layers,
   Loader2,
   MessageSquarePlus,
+  Play,
   Printer,
   RotateCcw,
   Sparkles,
@@ -59,6 +60,7 @@ export const TopBar: React.FC = () => {
   const deleteTable = useVenueStore((s) => s.deleteTable);
   const setThermalConfig = useVenueStore((s) => s.setThermalConfig);
   const resetEnvironment = useVenueStore((s) => s.resetEnvironment);
+  const openDemoTour = useVenueStore((s) => s.openDemoTour);
   const showToast = useVenueStore((s) => s.showToast);
 
   const groups = useGuestStore((s) => s.groups);
@@ -506,6 +508,16 @@ export const TopBar: React.FC = () => {
         </div>
 
         <GuestSearchBar />
+
+        <button
+          type="button"
+          onClick={openDemoTour}
+          title="Launch 4-step interactive Judge Demo Walkthrough"
+          className="hidden min-[1280px]:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-[#E5B869]/12 hover:bg-[#E5B869]/22 border border-[#E5B869]/35 text-[#E5B869] transition-colors cursor-pointer shrink-0"
+        >
+          <Play className="w-3 h-3 fill-current" />
+          <span>Demo</span>
+        </button>
       </div>
 
       {/* RIGHT ZONE: Split Status Pill + Quick RSVP + Chaos + Repair + Auto-Seat */}

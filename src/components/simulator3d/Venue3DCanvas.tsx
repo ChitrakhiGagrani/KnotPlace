@@ -2,7 +2,18 @@ import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState 
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, Line, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { ChevronLeft, ChevronRight, Compass, Crosshair, Eye, Hand, LogOut, RotateCcw } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Hand,
+  LogOut,
+  RotateCcw,
+  User,
+} from 'lucide-react';
 import { isItemSelected, useVenueStore } from '../../store/venueStore';
 import { useGuestStore } from '../../store/guestStore';
 import { evaluateVenueTables, getCachedThermalField } from '../../engine/spatialScore';
@@ -13,6 +24,7 @@ import { getActiveCanvasPane, setActiveCanvasPane } from '../../utils/activePane
 import { getHallPolygon } from '../../utils/geometry';
 import {
   computeSeatPovPose,
+  findWorstSightlineTable,
   OVERVIEW_FOV,
   SEAT_POV_FOV,
   SeatPovPose,
@@ -521,6 +533,26 @@ export const Venue3DCanvas: React.FC = () => {
     ? tableMetricsMap[activeSeatPovTable.id] ?? null
     : null;
 
+  const activeSeatGuestInfo = useMemo(() => {
+    if (!activeSeatPovTable || !activeSeatPovPose) return null;
+    const tableGuestIds = assignments[activeSeatPovTable.id] ?? [];
+    const guestMap = new Map(guests.map((g) => [g.id, g]));
+    const groupMap = new Map(groups.map((g) => [g.id, g]));
+    const seatedGuestId = tableGuestIds[activeSeatPovPose.seatIndex];
+    const guest = seatedGuestId ? guestMap.get(seatedGuestId) ?? null : null;
+    const group = guest ? groupMap.get(guest.familyGroupId) ?? null : null;
+    return {
+      guest,
+      group,
+      seatedCount: tableGuestIds.length,
+    };
+  }, [activeSeatPovTable, activeSeatPovPose, assignments, guests, groups]);
+
+  const handleJumpWorstSightline = useCallback(() => {
+    const worst = findWorstSightlineTable(venue.tables, tableMetricsMap);
+    if (worst) enterSeatPov(worst.id, null);
+  }, [venue.tables, tableMetricsMap, enterSeatPov]);
+
   // Dynamic Seat POV follow: if already in Seat POV and user selects a different table (e.g. in 2D),
   // smoothly glide the 3D guest camera straight into that newly selected table's seat.
   useEffect(() => {
@@ -944,97 +976,149 @@ export const Venue3DCanvas: React.FC = () => {
 
       {/* Top-Center Active Seat POV HUD */}
       {isSeatPov && activeSeatPovTable && activeSeatPovPose && (
-        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-1.5 rounded-xl bg-slate-950/90 backdrop-blur-xl border border-amber-400/40 px-3 py-1.5 text-[11px] text-slate-100 shadow-2xl max-w-[95%]">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
-            <Eye className="w-3.5 h-3.5" />
-            <span>
-              {activeSeatPovTable.label} · Seat {activeSeatPovPose.seatIndex + 1}/
-              {activeSeatPovPose.totalSeats}
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1 rounded-xl bg-slate-950/90 backdrop-blur-xl border border-amber-400/40 px-3 py-1.5 text-[11px] text-slate-100 shadow-2xl max-w-[95%]">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+              <Eye className="w-3.5 h-3.5" />
+              <span>
+                {activeSeatPovTable.label} · Seat {activeSeatPovPose.seatIndex + 1}/
+                {activeSeatPovPose.totalSeats}
+              </span>
             </span>
-          </span>
 
-          {activeSeatPovMetrics && (
-            <span
-              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold tabular-nums border ${
-                activeSeatPovMetrics.mandapVisibility >= 0.45
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-              }`}
+            {activeSeatPovMetrics && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold tabular-nums border ${
+                  activeSeatPovMetrics.mandapVisibility >= 0.45
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                }`}
+              >
+                Mandap {Math.round(activeSeatPovMetrics.mandapVisibility * 100)}%
+                {activeSeatPovMetrics.mandapVisibility < 0.45 ? ' (Occluded)' : ' Clear'} ·{' '}
+                {activeSeatPovMetrics.perceivedTempC.toFixed(1)}°C
+              </span>
+            )}
+
+            <div className="flex items-center gap-1 pl-1 border-l border-white/10">
+              <button
+                type="button"
+                onClick={() =>
+                  setSeatPovChairIndex(
+                    (activeSeatPovPose.seatIndex - 1 + activeSeatPovPose.totalSeats) %
+                      activeSeatPovPose.totalSeats
+                  )
+                }
+                title="Previous seat around this table ([)"
+                className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] text-slate-400 px-0.5">Seat</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSeatPovChairIndex(
+                    (activeSeatPovPose.seatIndex + 1) % activeSeatPovPose.totalSeats
+                  )
+                }
+                title="Next seat around this table (])"
+                className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 pl-1 border-l border-white/10">
+              <button
+                type="button"
+                onClick={() => handleStepTable(-1)}
+                title="Jump to previous table"
+                className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] text-slate-400 px-0.5">Table</span>
+              <button
+                type="button"
+                onClick={() => handleStepTable(1)}
+                title="Jump to next table"
+                className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleJumpWorstSightline}
+              title="Jump directly to the most Mandap-occluded table in the hall"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 font-medium cursor-pointer"
             >
-              Mandap {Math.round(activeSeatPovMetrics.mandapVisibility * 100)}%
-              {activeSeatPovMetrics.mandapVisibility < 0.45 ? ' (Occluded)' : ' Clear'} ·{' '}
-              {activeSeatPovMetrics.perceivedTempC.toFixed(1)}°C
-            </span>
+              <EyeOff className="w-3 h-3" />
+              <span>Worst View</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={recenterSeatPov}
+              title="Re-center gaze directly at the Shaadi Mandap (R)"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-amber-400/20 text-amber-200 font-medium cursor-pointer"
+            >
+              <Crosshair className="w-3 h-3" />
+              <span>Mandap</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={exitSeatPov}
+              title="Exit First-Person Seat POV (Esc)"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 font-semibold cursor-pointer"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>Exit POV</span>
+            </button>
+          </div>
+
+          {/* Live Sitting-As Guest Nameplate */}
+          {activeSeatGuestInfo && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10.5px] text-slate-300 border-t border-white/10 pt-1 w-full">
+              <User className="w-3 h-3 text-amber-300 shrink-0" />
+              {activeSeatGuestInfo.guest ? (
+                <>
+                  <span>
+                    Sitting as{' '}
+                    <strong className="text-white">{activeSeatGuestInfo.guest.name}</strong>
+                    {activeSeatGuestInfo.group ? ` (${activeSeatGuestInfo.group.name})` : ''}
+                  </span>
+                  {activeSeatGuestInfo.guest.tags
+                    .filter((t) => t !== 'regular')
+                    .map((tag) => (
+                      <span
+                        key={tag}
+                        className={`px-1.5 py-0.2 rounded text-[9px] font-semibold uppercase ${
+                          tag === 'elderly'
+                            ? 'bg-amber-500/25 text-amber-200'
+                            : tag === 'wheelchair'
+                              ? 'bg-sky-500/25 text-sky-200'
+                              : 'bg-indigo-500/25 text-indigo-200'
+                        }`}
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  <span className="text-slate-400 tabular-nums">
+                    • {activeSeatGuestInfo.seatedCount}/{activeSeatPovTable.capacity} seated
+                  </span>
+                </>
+              ) : (
+                <span className="text-slate-400 tabular-nums">
+                  Empty chair ({activeSeatGuestInfo.seatedCount}/{activeSeatPovTable.capacity}{' '}
+                  seated at {activeSeatPovTable.label} — click Auto-Seat to assign guests)
+                </span>
+              )}
+            </div>
           )}
-
-          <div className="flex items-center gap-1 pl-1 border-l border-white/10">
-            <button
-              type="button"
-              onClick={() =>
-                setSeatPovChairIndex(
-                  (activeSeatPovPose.seatIndex - 1 + activeSeatPovPose.totalSeats) %
-                    activeSeatPovPose.totalSeats
-                )
-              }
-              title="Previous seat around this table ([)"
-              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <span className="text-[10px] text-slate-400 px-0.5">Seat</span>
-            <button
-              type="button"
-              onClick={() =>
-                setSeatPovChairIndex(
-                  (activeSeatPovPose.seatIndex + 1) % activeSeatPovPose.totalSeats
-                )
-              }
-              title="Next seat around this table (])"
-              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1 pl-1 border-l border-white/10">
-            <button
-              type="button"
-              onClick={() => handleStepTable(-1)}
-              title="Jump to previous table"
-              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <span className="text-[10px] text-slate-400 px-0.5">Table</span>
-            <button
-              type="button"
-              onClick={() => handleStepTable(1)}
-              title="Jump to next table"
-              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={recenterSeatPov}
-            title="Re-center gaze directly at the Shaadi Mandap (R)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-amber-400/20 text-amber-200 font-medium cursor-pointer"
-          >
-            <Crosshair className="w-3 h-3" />
-            <span>Mandap</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={exitSeatPov}
-            title="Exit First-Person Seat POV (Esc)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 font-semibold cursor-pointer"
-          >
-            <LogOut className="w-3 h-3" />
-            <span>Exit POV</span>
-          </button>
         </div>
       )}
 
