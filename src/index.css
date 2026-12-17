@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-indigo: #0D1321;
+    --bg-plum: #171D2E;
+    --bg-elevated: #1F273D;
+    --border-hairline: #2A334D;
+    --ink-ivory: #F5EFE6;
+    --ink-muted: #A7B0C4;
+    --accent-marigold: #E89B2D;
+    --accent-sindoor: #D94148;
+    --accent-glacier: #3BA9C4;
+    --accent-sage: #34B37E;
+  }
+
+  html,
+  body {
+    background-color: #0D1321;
+    color: #F5EFE6;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle custom scrollbar for studio sidebars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0D1321;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2A334D;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3D4A6E;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
