@@ -6,7 +6,6 @@ import {
   GuestSide,
   GuestTag,
   HeatmapMode,
-  RelocationMove,
   RepairDiffSummary,
   SolverResult,
   SolverWeights,
@@ -14,6 +13,8 @@ import {
 import { Table, VenueLayout } from '../types/venue';
 import { ThermalConfig } from '../engine/thermalField';
 import { sanitizeGuestBackup } from '../engine/exportUtils';
+import { applyRsvpEntriesToState } from '../engine/rsvpBatch';
+import { computeRepairDiffSummary } from '../engine/repairDiff';
 import { generateDemo400Guests } from '../data/demoGuests';
 import { useVenueStore } from './venueStore';
 
@@ -76,6 +77,15 @@ interface GuestStoreState {
     unassignedGuestIds?: string[];
     tables?: Table[];
     weights?: Partial<SolverWeights>;
+  }) => void;
+  applyCloudRepairResult: (payload: {
+    groups: GuestGroup[];
+    guests: Guest[];
+    assignments: Record<string, string[]>;
+    unassignedGuestIds: string[];
+    result: SolverResult;
+    repairDiff: RepairDiffSummary;
+    layout: VenueLayout;
   }) => void;
   syncAssignmentsWithTables: (tables: Table[]) => void;
   seatGuestsAtTable: (guestIds: string[], tableId: string) => void;
@@ -270,95 +280,47 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
     }),
   importRsvpBatch: (entries) => {
     if (entries.length === 0) return [];
-    const stamp = Date.now().toString(36);
-    const tempToRealId = new Map<string, string>();
-    entries.forEach((e, idx) => {
-      tempToRealId.set(e.tempId, `grp-rsvp-${stamp}-${idx}`);
-    });
-
-    const newGroups: GuestGroup[] = [];
-    const newGuests: Guest[] = [];
-    const rivalLinks: Array<[string, string]> = [];
-
-    entries.forEach((e, idx) => {
-      const grpId = tempToRealId.get(e.tempId)!;
-      const count = Math.max(1, Math.min(20, Math.round(e.headcount)));
-      const sepIds = new Set<string>(e.separateFromGroupIds);
-      for (const tId of e.separateFromTempIds) {
-        const real = tempToRealId.get(tId);
-        if (real && real !== grpId) sepIds.add(real);
-      }
-
-      const memberTags: GuestTag[][] = Array.from({ length: count }, () => []);
-      const orderedTags: GuestTag[] = ['wheelchair', 'elderly', 'vip', 'youth'];
-      let cursor = 0;
-      for (const tag of orderedTags) {
-        const n = Math.max(0, Math.min(count, Math.round(e.tagCounts[tag] ?? 0)));
-        for (let k = 0; k < n; k++) {
-          memberTags[cursor % count].push(tag);
-          cursor++;
-        }
-      }
-      for (let m = 0; m < count; m++) {
-        if (memberTags[m].length === 0) memberTags[m].push('regular');
-      }
-
-      const grpTags = Array.from(
-        new Set(memberTags.flat().filter((t) => t !== 'regular'))
-      ) as GuestTag[];
-      const cleanName = e.name.trim() || `RSVP Family ${idx + 1}`;
-      const baseName = cleanName.split(' ')[0];
-
-      newGroups.push({
-        id: grpId,
-        name: cleanName,
-        side: e.side,
-        tags: grpTags.length > 0 ? grpTags : ['regular'],
-        separateFromGroupIds: Array.from(sepIds),
-        preferNearGroupIds: [],
-      });
-
-      for (const rId of sepIds) {
-        rivalLinks.push([grpId, rId]);
-      }
-
-      for (let m = 0; m < count; m++) {
-        newGuests.push({
-          id: `gst-rsvp-${stamp}-${idx}-${m + 1}`,
-          name: `${baseName} Guest ${m + 1}`,
-          familyGroupId: grpId,
-          tags: memberTags[m],
-          avoidGuestIds: [],
-        });
-      }
-    });
-
+    let addedIds: string[] = [];
     set((s) => {
-      const updatedExisting = s.groups.map((g) => {
-        const extraRivals = rivalLinks
-          .filter(([newId, existingId]) => existingId === g.id && !g.separateFromGroupIds.includes(newId))
-          .map(([newId]) => newId);
-        return extraRivals.length > 0
-          ? { ...g, separateFromGroupIds: [...g.separateFromGroupIds, ...extraRivals] }
-          : g;
-      });
-      // Symmetrize intra-batch links too
-      const syncedNewGroups = newGroups.map((ng) => {
-        const sym = new Set(ng.separateFromGroupIds);
-        for (const [a, b] of rivalLinks) {
-          if (b === ng.id) sym.add(a);
-        }
-        return { ...ng, separateFromGroupIds: Array.from(sym) };
-      });
+      const applied = applyRsvpEntriesToState(
+        entries,
+        s.groups,
+        s.guests,
+        s.unassignedGuestIds
+      );
+      addedIds = applied.addedGroupIds;
       return {
-        groups: [...syncedNewGroups, ...updatedExisting],
-        guests: [...newGuests, ...s.guests],
-        unassignedGuestIds: [...newGuests.map((g) => g.id), ...s.unassignedGuestIds],
+        groups: applied.groups,
+        guests: applied.guests,
+        unassignedGuestIds: applied.unassignedGuestIds,
       };
     });
-
-    return newGroups.map((g) => g.id);
+    return addedIds;
   },
+  applyCloudRepairResult: (payload) =>
+    set((s) => {
+      const prevSnapshotAssign: Record<string, string[]> = {};
+      for (const [k, v] of Object.entries(s.assignments)) {
+        prevSnapshotAssign[k] = [...v];
+      }
+      return {
+        groups: payload.groups,
+        guests: payload.guests,
+        assignments: payload.assignments,
+        unassignedGuestIds: payload.unassignedGuestIds,
+        lastResult: payload.result,
+        lastSolvedSignature: computeVenueLayoutSignature(payload.layout),
+        showSolverSummary: false,
+        lastRepairDiff: payload.repairDiff,
+        previousRepairSnapshot: {
+          assignments: prevSnapshotAssign,
+          unassignedGuestIds: [...s.unassignedGuestIds],
+          lastResult: s.lastResult,
+          lastSolvedSignature: s.lastSolvedSignature,
+        },
+        isSolving: false,
+      };
+    }),
   undoLastRepair: () =>
     set((s) => {
       if (!s.previousRepairSnapshot) return s;
@@ -623,49 +585,16 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
     ) => {
       const { assignments: nextAssign, unassignedGuestIds: nextUnassigned, result } = e.data;
 
-      // Build relocation diff log & stability %
-      const prevGuestTbl = new Map<string, string>();
-      for (const [tid, list] of Object.entries(prevSnapshotAssign)) {
-        for (const gid of list) prevGuestTbl.set(gid, tid);
-      }
-      const nextGuestTbl = new Map<string, string>();
-      for (const [tid, list] of Object.entries(nextAssign)) {
-        for (const gid of list) nextGuestTbl.set(gid, tid);
-      }
-      const tblLabelById = new Map(layout.tables.map((t) => [t.id, t.label]));
-      const grpById = new Map(groups.map((g) => [g.id, g]));
-
-      let stayedCount = 0;
-      const moveMap = new Map<string, RelocationMove>();
-
-      for (const gst of guests) {
-        const fromId = prevGuestTbl.get(gst.id) ?? null;
-        const toId = nextGuestTbl.get(gst.id) ?? null;
-        if (fromId === toId) {
-          stayedCount++;
-        } else {
-          const fromLabel = fromId ? (tblLabelById.get(fromId) ?? 'Removed Table') : 'Overflow';
-          const toLabel = toId ? (tblLabelById.get(toId) ?? 'Table') : 'Overflow';
-          const grp = grpById.get(gst.familyGroupId);
-          const groupName = grp?.name ?? gst.name;
-          const key = `${gst.familyGroupId}|${fromLabel}|${toLabel}`;
-          const existing = moveMap.get(key);
-          if (existing) {
-            existing.guestCount += 1;
-          } else {
-            moveMap.set(key, {
-              groupId: gst.familyGroupId,
-              groupName,
-              guestCount: 1,
-              fromTableLabel: fromLabel,
-              toTableLabel: toLabel,
-            });
-          }
-        }
-      }
-
-      const stabilityPct =
-        guests.length === 0 ? 100 : Math.round((stayedCount / guests.length) * 100);
+      const repairDiff = computeRepairDiffSummary({
+        prevAssignments: prevSnapshotAssign,
+        nextAssignments: nextAssign,
+        tables: layout.tables,
+        groups,
+        guests,
+        solveTimeMs: result.solveTimeMs,
+        violationsBefore: options?.violationsBefore,
+        violationsAfter: result.hardViolations,
+      });
 
       set({
         assignments: nextAssign,
@@ -673,15 +602,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         lastResult: result,
         lastSolvedSignature: solveSig,
         showSolverSummary: false,
-        lastRepairDiff: {
-          solveTimeMs: result.solveTimeMs,
-          violationsBefore: options?.violationsBefore ?? result.hardViolations,
-          violationsAfter: result.hardViolations,
-          stabilityPct,
-          stayedCount,
-          totalGuests: guests.length,
-          moves: Array.from(moveMap.values()),
-        },
+        lastRepairDiff: repairDiff,
         isSolving: false,
       });
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { VENUE_PRESETS } from '../data/presets';
 import { computeSeatPovPose, GUEST_EYE_HEIGHT_M, SEAT_POV_ORBIT_RADIUS_M } from '../utils/seatPov';
+import { buildCloudShareUrl, normalizeApiBaseUrl } from '../services/awsClient';
+import { applyRsvpEntriesToState } from './rsvpBatch';
+import { computeRepairDiffSummary } from './repairDiff';
 import { runAllLinterTests } from './conflictLinter.test';
 import { runAllPersistenceTests } from './persistence.test';
 import { runAllRsvpTests } from './rsvpParser.test';
@@ -64,5 +67,70 @@ describe('KnotPlace Unified Engine Test Suites', () => {
     const nextPose = computeSeatPovPose(table, pose.seatIndex + 1, mandap, layout.hall);
     expect(nextPose.seatIndex).toBe((pose.seatIndex + 1) % pose.totalSeats);
     expect(nextPose.eyePos[0]).not.toBeCloseTo(pose.eyePos[0], 3);
+  });
+
+  it('normalizes AWS/LocalStack endpoints and shares symmetric RSVP/repair helpers', () => {
+    expect(normalizeApiBaseUrl('  http://localhost:4566/restapis/abc/prod/_user_request_///  ')).toBe(
+      'http://localhost:4566/restapis/abc/prod/_user_request_'
+    );
+    expect(normalizeApiBaseUrl('   ')).toBeNull();
+    expect(buildCloudShareUrl('shaadi-a1b2c3')).toContain('/studio?planId=shaadi-a1b2c3');
+
+    const applied = applyRsvpEntriesToState(
+      [
+        {
+          tempId: 'tmp-1',
+          name: 'Kulkarni Family',
+          side: 'bride',
+          headcount: 3,
+          tagCounts: { wheelchair: 1, elderly: 1 },
+          separateFromGroupIds: ['grp-existing'],
+          separateFromTempIds: [],
+        },
+      ],
+      [
+        {
+          id: 'grp-existing',
+          name: 'Gupta Family',
+          side: 'groom',
+          tags: ['regular'],
+          separateFromGroupIds: [],
+          preferNearGroupIds: [],
+        },
+      ],
+      [
+        {
+          id: 'gst-ex-1',
+          name: 'Gupta Guest 1',
+          familyGroupId: 'grp-existing',
+          tags: ['regular'],
+          avoidGuestIds: [],
+        },
+      ],
+      [],
+      'teststamp'
+    );
+
+    expect(applied.addedGroupIds).toEqual(['grp-rsvp-teststamp-0']);
+    expect(applied.newGuests).toHaveLength(3);
+    expect(applied.groups.find((g) => g.id === 'grp-existing')?.separateFromGroupIds).toContain(
+      'grp-rsvp-teststamp-0'
+    );
+
+    const tables = VENUE_PRESETS[0].layout.tables.slice(0, 2);
+    const diff = computeRepairDiffSummary({
+      prevAssignments: { [tables[0].id]: ['gst-ex-1'] },
+      nextAssignments: { [tables[1].id]: ['gst-ex-1'] },
+      tables,
+      groups: applied.groups,
+      guests: [applied.guests[applied.guests.length - 1]],
+      solveTimeMs: 12,
+      violationsBefore: 2,
+      violationsAfter: 0,
+    });
+    expect(diff.violationsBefore).toBe(2);
+    expect(diff.violationsAfter).toBe(0);
+    expect(diff.moves).toHaveLength(1);
+    expect(diff.moves[0].toTableLabel).toBe(tables[1].label);
   });
 });

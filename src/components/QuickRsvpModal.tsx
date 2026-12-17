@@ -1,7 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MessageSquarePlus, ShieldAlert, Sparkles, Users, Wrench, X } from 'lucide-react';
+import {
+  Cloud,
+  Loader2,
+  MessageSquarePlus,
+  ShieldAlert,
+  Sparkles,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { useVenueStore } from '../store/venueStore';
 import { useGuestStore } from '../store/guestStore';
+import { useCloudStore } from '../store/cloudStore';
 import { ParsedRsvpEntry, parseRsvpMessages } from '../engine/rsvpParser';
 import { lintSeatingLayout } from '../engine/conflictLinter';
 import { GuestSide, GuestTag } from '../types/guests';
@@ -42,8 +52,13 @@ export const QuickRsvpModal: React.FC = () => {
   const thermalConfig = useVenueStore((s) => s.thermalConfig);
   const showToast = useVenueStore((s) => s.showToast);
 
+  const apiEndpoint = useCloudStore((s) => s.apiEndpoint);
+  const runCloudRsvpRepair = useCloudStore((s) => s.runCloudRsvpRepair);
+
   const [rawText, setRawText] = useState(SAMPLE_MESSAGES[0].text);
   const [editableEntries, setEditableEntries] = useState<ParsedRsvpEntry[]>([]);
+  const [isCloudRunning, setIsCloudRunning] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
 
   const parsedFromText = useMemo(
     () => parseRsvpMessages(rawText, groups),
@@ -94,6 +109,7 @@ export const QuickRsvpModal: React.FC = () => {
 
   const handleAddAndRepair = () => {
     if (editableEntries.length === 0) return;
+    setCloudError(null);
     importRsvpBatch(editableEntries);
     const latest = useGuestStore.getState();
     const lint = lintSeatingLayout({
@@ -117,6 +133,29 @@ export const QuickRsvpModal: React.FC = () => {
       conflictTableIds,
       violationsBefore: lint.totalHardConflicts,
     });
+  };
+
+  const handleCloudStepFunctionsRepair = async () => {
+    if (editableEntries.length === 0 || isCloudRunning || !apiEndpoint) return;
+    setCloudError(null);
+    setIsCloudRunning(true);
+    const res = await runCloudRsvpRepair({
+      rawText,
+      entries: editableEntries,
+    });
+    setIsCloudRunning(false);
+    if (!res) {
+      setCloudError(
+        useCloudStore.getState().lastError ??
+          'Step Functions execution failed. Check LocalStack / AWS API URL.'
+      );
+      return;
+    }
+    setOpen(false);
+    showToast(
+      `AWS Step Functions SUCCEEDED in ${res.durationMs}ms (Plan ${res.planId})`,
+      'info'
+    );
   };
 
   const hasSeatedGuests = Object.values(assignments).some((list) => list.length > 0);
@@ -292,26 +331,59 @@ export const QuickRsvpModal: React.FC = () => {
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 border-t border-white/[0.08] bg-[#0B0E14]/90 flex flex-wrap items-center justify-end gap-2.5">
-          <button
-            type="button"
-            disabled={editableEntries.length === 0}
-            onClick={handleAddToOverflow}
-            className="px-3.5 py-2 rounded-xl text-xs font-medium bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5 text-[#E5B869]" />
-            Add to Overflow Dock
-          </button>
+        <div className="px-5 py-3.5 border-t border-white/[0.08] bg-[#0B0E14]/90 flex flex-col gap-2">
+          {cloudError && (
+            <div className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[11px] text-rose-300">
+              {cloudError}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-[11px] text-zinc-500">
+              {apiEndpoint
+                ? 'Step Functions endpoint connected'
+                : 'Configure Cloud endpoint in TopBar for AWS Step Functions'}
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={editableEntries.length === 0 || isCloudRunning}
+                onClick={handleAddToOverflow}
+                className="px-3 py-2 rounded-xl text-xs font-medium bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5 text-[#E5B869]" />
+                Add to Overflow Dock
+              </button>
 
-          <button
-            type="button"
-            disabled={editableEntries.length === 0 || !canRepair}
-            onClick={handleAddAndRepair}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-          >
-            <Wrench className="w-3.5 h-3.5" />
-            Add &amp; Surgical Repair
-          </button>
+              <button
+                type="button"
+                disabled={editableEntries.length === 0 || !canRepair || isCloudRunning}
+                onClick={handleAddAndRepair}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-zinc-100 flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                <Wrench className="w-3.5 h-3.5 text-rose-400" />
+                Local Repair
+              </button>
+
+              <button
+                type="button"
+                disabled={editableEntries.length === 0 || !canRepair || !apiEndpoint || isCloudRunning}
+                onClick={handleCloudStepFunctionsRepair}
+                title={
+                  apiEndpoint
+                    ? 'Execute ParseAndValidateRsvp -> ThermalRepairAndPersist via AWS Step Functions'
+                    : 'Set LocalStack or AWS API Gateway URL in the TopBar Cloud menu first'
+                }
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                {isCloudRunning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5" />
+                )}
+                {isCloudRunning ? 'Running Workflow...' : 'AWS Step Functions Repair'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

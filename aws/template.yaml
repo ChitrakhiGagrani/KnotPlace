@@ -1,0 +1,175 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  KnotPlace (Shaadi Seating Solver) serverless backend:
+  API Gateway REST API + DynamoDB KnotPlacePlans + 4 Node.js Lambdas + AWS Step Functions RSVP workflow.
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Architectures:
+      - x86_64
+    Timeout: 30
+    MemorySize: 512
+    Environment:
+      Variables:
+        PLANS_TABLE_NAME: !Ref PlansTable
+  Api:
+    Cors:
+      AllowMethods: "'GET,POST,PUT,OPTIONS'"
+      AllowHeaders: "'Content-Type,Authorization,X-Amz-Date,X-Api-Key'"
+      AllowOrigin: "'*'"
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+
+Resources:
+  PlansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: KnotPlacePlans
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: planId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: planId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  KnotPlaceApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref StageName
+
+  PlansFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: knotplace-plans
+      CodeUri: lambdas/
+      Handler: plans.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PlansTable
+      Events:
+        CreatePlan:
+          Type: Api
+          Properties:
+            RestApiId: !Ref KnotPlaceApi
+            Path: /plans
+            Method: POST
+        UpdatePlan:
+          Type: Api
+          Properties:
+            RestApiId: !Ref KnotPlaceApi
+            Path: /plans/{planId}
+            Method: PUT
+        GetPlan:
+          Type: Api
+          Properties:
+            RestApiId: !Ref KnotPlaceApi
+            Path: /plans/{planId}
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: cjs
+        EntryPoints:
+          - plans.ts
+
+  ParseRsvpFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: knotplace-parse-rsvp
+      CodeUri: lambdas/
+      Handler: parseRsvp.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref PlansTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: cjs
+        EntryPoints:
+          - parseRsvp.ts
+
+  RepairPlanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: knotplace-repair-plan
+      CodeUri: lambdas/
+      Handler: repairPlan.handler
+      MemorySize: 1024
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PlansTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: cjs
+        EntryPoints:
+          - repairPlan.ts
+
+  RsvpRepairStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: knotplace-rsvp-repair
+      Type: STANDARD
+      DefinitionUri: statemachine/rsvp-repair.asl.json
+      DefinitionSubstitutions:
+        ParseRsvpFunctionArn: !GetAtt ParseRsvpFunction.Arn
+        RepairPlanFunctionArn: !GetAtt RepairPlanFunction.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ParseRsvpFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref RepairPlanFunction
+
+  RsvpTriggerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: knotplace-rsvp-trigger
+      CodeUri: lambdas/
+      Handler: rsvpTrigger.handler
+      Environment:
+        Variables:
+          RSVP_STATE_MACHINE_ARN: !Ref RsvpRepairStateMachine
+      Policies:
+        - StepFunctionsExecutionPolicy:
+            StateMachineName: !GetAtt RsvpRepairStateMachine.Name
+      Events:
+        TriggerRsvpRepair:
+          Type: Api
+          Properties:
+            RestApiId: !Ref KnotPlaceApi
+            Path: /rsvp
+            Method: POST
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: cjs
+        EntryPoints:
+          - rsvpTrigger.ts
+
+Outputs:
+  ApiUrl:
+    Description: Base Invoke URL for KnotPlace REST API (set as VITE_AWS_API_URL in Amplify)
+    Value: !Sub 'https://${KnotPlaceApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}'
+  PlansTableName:
+    Description: DynamoDB Table for saved wedding layouts and 400-guest seating plans
+    Value: !Ref PlansTable
+  RsvpStateMachineArn:
+    Description: AWS Step Functions ARN for WhatsApp RSVP parsing & surgical repair workflow
+    Value: !Ref RsvpRepairStateMachine

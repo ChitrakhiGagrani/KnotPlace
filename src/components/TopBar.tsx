@@ -6,12 +6,15 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Columns2,
+  Copy,
   Download,
   FileJson,
   FileSpreadsheet,
   Flame,
   Layers,
+  Link2,
   Loader2,
   MessageSquarePlus,
   Play,
@@ -38,6 +41,8 @@ import {
 import { GuestSearchBar } from './GuestSearchBar';
 import { VENUE_PRESETS } from '../data/presets';
 import { ViewMode } from '../types/venue';
+import { useCloudStore } from '../store/cloudStore';
+import { buildCloudShareUrl } from '../services/awsClient';
 
 export const TopBar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -47,6 +52,9 @@ export const TopBar: React.FC = () => {
   const [importSubOpen, setImportSubOpen] = useState(false);
   const [exportSubOpen, setExportSubOpen] = useState(false);
   const [chaosOpen, setChaosOpen] = useState(false);
+  const [cloudMenuOpen, setCloudMenuOpen] = useState(false);
+  const [endpointDraft, setEndpointDraft] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const venue = useVenueStore((s) => s.venue);
   const thermalConfig = useVenueStore((s) => s.thermalConfig);
@@ -80,11 +88,26 @@ export const TopBar: React.FC = () => {
   const runAutoSeat = useGuestStore((s) => s.runAutoSeat);
   const runSurgicalRepair = useGuestStore((s) => s.runSurgicalRepair);
 
+  const apiEndpoint = useCloudStore((s) => s.apiEndpoint);
+  const cloudPlanId = useCloudStore((s) => s.planId);
+  const cloudSyncStatus = useCloudStore((s) => s.syncStatus);
+  const cloudBackend = useCloudStore((s) => s.cloudBackend);
+  const lastExecutionArn = useCloudStore((s) => s.lastExecutionArn);
+  const lastExecutionMs = useCloudStore((s) => s.lastExecutionMs);
+  const cloudError = useCloudStore((s) => s.lastError);
+  const setCloudEndpoint = useCloudStore((s) => s.setEndpoint);
+  const saveCurrentPlanToCloud = useCloudStore((s) => s.saveCurrentPlanToCloud);
+
+  useEffect(() => {
+    setEndpointDraft(apiEndpoint ?? '');
+  }, [apiEndpoint, cloudMenuOpen]);
+
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
       if (topBarRef.current && !topBarRef.current.contains(e.target as Node)) {
         setVenueMenuOpen(false);
         setChaosOpen(false);
+        setCloudMenuOpen(false);
       }
     };
     window.addEventListener('mousedown', onOutside);
@@ -586,6 +609,183 @@ export const TopBar: React.FC = () => {
               </>
             )}
           </button>
+        </div>
+
+        {/* Cloud Sync / LocalStack AWS Pill */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setCloudMenuOpen((v) => !v);
+              setVenueMenuOpen(false);
+              setChaosOpen(false);
+            }}
+            title={
+              cloudPlanId
+                ? `Cloud synced (${cloudBackend === 'localstack' ? 'LocalStack' : 'AWS'}) • Plan ${cloudPlanId}`
+                : apiEndpoint
+                ? `AWS / LocalStack endpoint connected (${apiEndpoint})`
+                : 'Local Browser Mode — Click to connect LocalStack or AWS API Gateway'
+            }
+            className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              cloudSyncStatus === 'error'
+                ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                : cloudSyncStatus === 'synced'
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                : cloudSyncStatus === 'ready'
+                ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
+            }`}
+          >
+            {cloudSyncStatus === 'syncing' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="hidden min-[1360px]:inline font-mono text-[10.5px]">
+              {cloudSyncStatus === 'syncing'
+                ? 'Syncing...'
+                : cloudPlanId
+                ? cloudPlanId
+                : cloudSyncStatus === 'ready'
+                ? cloudBackend === 'localstack'
+                  ? 'LocalStack'
+                  : 'AWS Ready'
+                : 'Local'}
+            </span>
+          </button>
+
+          {cloudMenuOpen && (
+            <div className="absolute right-0 mt-1.5 w-80 bg-[#141720]/98 backdrop-blur-xl rounded-xl border border-white/[0.1] shadow-2xl p-3 z-50 space-y-2.5 text-zinc-200">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-100">
+                    AWS Serverless Sync
+                  </p>
+                  <p className="text-[10.5px] text-zinc-400">
+                    {apiEndpoint
+                      ? cloudBackend === 'localstack'
+                        ? 'Connected to LocalStack (Docker)'
+                        : 'Connected to AWS API Gateway'
+                      : 'Running in offline browser storage mode'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                    cloudSyncStatus === 'synced'
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : apiEndpoint
+                      ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                      : 'bg-white/[0.06] border-white/[0.1] text-zinc-400'
+                  }`}
+                >
+                  {cloudSyncStatus === 'synced'
+                    ? 'DynamoDB Synced'
+                    : apiEndpoint
+                    ? 'API Connected'
+                    : 'Local Mode'}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  API Gateway / LocalStack Base URL
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={endpointDraft}
+                    onChange={(e) => setEndpointDraft(e.target.value)}
+                    placeholder="http://localhost:4566/restapis/.../prod/_user_request_"
+                    className="flex-1 px-2 py-1.5 rounded-lg bg-[#0B0E14] border border-white/[0.1] text-[11px] font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#E5B869]/50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCloudEndpoint(endpointDraft || null);
+                      showToast(
+                        endpointDraft.trim()
+                          ? 'Cloud API endpoint updated.'
+                          : 'Switched back to Local Mode.',
+                        'info'
+                      );
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-[11px] font-medium text-zinc-100 cursor-pointer shrink-0"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+
+              {cloudError && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[10.5px] text-rose-300">
+                  {cloudError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={!apiEndpoint || cloudSyncStatus === 'syncing'}
+                onClick={async () => {
+                  const res = await saveCurrentPlanToCloud();
+                  if (!res) return;
+                  try {
+                    await navigator.clipboard.writeText(res.shareUrl);
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 2000);
+                  } catch {
+                    // clipboard optional
+                  }
+                  showToast(`Saved plan ${res.planId} to DynamoDB & copied share link.`, 'info');
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-[#E5B869] hover:bg-[#d8a754] text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                {cloudPlanId ? 'Update Cloud Plan & Copy Link' : 'Save to DynamoDB & Copy Share Link'}
+              </button>
+
+              {cloudPlanId && (
+                <div className="px-2.5 py-2 rounded-lg bg-[#0B0E14] border border-white/[0.08] flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-mono text-zinc-300 truncate">
+                    /studio?planId={cloudPlanId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const shareUrl = buildCloudShareUrl(cloudPlanId);
+                      try {
+                        await navigator.clipboard.writeText(shareUrl);
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 2000);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="p-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 cursor-pointer shrink-0"
+                    title="Copy shareable plan URL"
+                  >
+                    {copiedLink ? (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {lastExecutionArn && (
+                <div className="px-2.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 space-y-0.5 text-[10px] font-mono text-emerald-300">
+                  <div className="flex items-center justify-between font-sans font-semibold text-emerald-200">
+                    <span>Last Step Functions Execution</span>
+                    {lastExecutionMs !== null && <span>{lastExecutionMs}ms</span>}
+                  </div>
+                  <div className="truncate text-[9.5px] text-emerald-300/90" title={lastExecutionArn}>
+                    {lastExecutionArn}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* + Quick RSVP */}

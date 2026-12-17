@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronLeft,
+  Cloud,
   RotateCcw,
   Wrench,
   X,
@@ -20,6 +21,7 @@ import { Venue2DCanvas } from './components/editor2d/Venue2DCanvas';
 import { Venue3DCanvas } from './components/simulator3d/Venue3DCanvas';
 import { useVenueStore } from './store/venueStore';
 import { computeVenueLayoutSignature, useGuestStore } from './store/guestStore';
+import { useCloudStore } from './store/cloudStore';
 import { lintSeatingLayout } from './engine/conflictLinter';
 import { VENUE_PRESETS } from './data/presets';
 
@@ -48,17 +50,39 @@ export const App: React.FC = () => {
   const dismissRepairDiff = useGuestStore((s) => s.dismissRepairDiff);
   const undoLastRepair = useGuestStore((s) => s.undoLastRepair);
   const previousRepairSnapshot = useGuestStore((s) => s.previousRepairSnapshot);
+  const hydratePlanFromCloud = useCloudStore((s) => s.hydratePlanFromCloud);
+  const lastExecutionArn = useCloudStore((s) => s.lastExecutionArn);
+  const lastExecutionMs = useCloudStore((s) => s.lastExecutionMs);
 
   const prevUnassignedLenRef = useRef(unassignedGuestIds.length);
+  const hydratedPlanRef = useRef<string | null>(null);
 
   // Support deep-linked preset selection from the Landing Page (e.g. /studio?preset=l-shaped-hall)
+  // AND shareable DynamoDB plan links (e.g. /studio?planId=shaadi-a8f3k2)
   useEffect(() => {
+    const requestedPlanId = searchParams.get('planId');
+    if (requestedPlanId && hydratedPlanRef.current !== requestedPlanId) {
+      hydratedPlanRef.current = requestedPlanId;
+      void hydratePlanFromCloud(requestedPlanId).then((ok) => {
+        const { showToast } = useVenueStore.getState();
+        if (ok) {
+          showToast(`Loaded shared plan "${requestedPlanId}" from DynamoDB.`, 'info');
+        } else {
+          showToast(
+            useCloudStore.getState().lastError || `Could not load plan "${requestedPlanId}".`,
+            'warning'
+          );
+        }
+      });
+      return;
+    }
+
     const requestedPreset = searchParams.get('preset');
     if (requestedPreset && VENUE_PRESETS.some((p) => p.id === requestedPreset)) {
       loadPreset(requestedPreset);
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, loadPreset, setSearchParams]);
+  }, [searchParams, loadPreset, setSearchParams, hydratePlanFromCloud]);
   const lintReport = useMemo(
     () =>
       lintSeatingLayout({
@@ -264,6 +288,18 @@ export const App: React.FC = () => {
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {lastExecutionArn && (
+            <div className="px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-[10px] text-emerald-300 font-mono">
+              <span className="inline-flex items-center gap-1 truncate">
+                <Cloud className="w-3 h-3 shrink-0" />
+                StepFn: ...{lastExecutionArn.slice(-18)}
+              </span>
+              {lastExecutionMs !== null && (
+                <span className="shrink-0 tabular-nums">{lastExecutionMs}ms</span>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between text-[11px] bg-white/[0.04] border border-white/[0.06] rounded-lg px-2.5 py-1.5 tabular-nums">
             <span>

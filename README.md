@@ -33,9 +33,10 @@ At an outdoor or semi-enclosed Indian winter wedding:
   - **3D Walkthrough**: `@react-three/fiber` + `@react-three/drei` scene featuring an ornate Mandap, glowing brass heaters, animated cold-draught particles, instanced chairs (`ChairsInstanced3D`), thermal floor texture, 3D rivalry arcs, and a dynamic **First-Person Seat POV** (`y = 1.25m` eye-level view facing the Mandap with live guest nameplate, 1-click **Worst View** sightline jump, seat cycling, and 360° look-around).
 - **4-Step Judge Demo Walkthrough (`src/components/DemoTourOverlay.tsx`)**:
   - Built-in TopBar **Demo** launcher walking judges step-by-step through 400-guest Auto-Seat → Winter Gale + Heater Outage chaos → Surgical Repair → First-Person 3D Seat POV.
-- **Persistence, Backup, Code Splitting & Deployment Config**:
+- **Persistence, Backup, Code Splitting & Serverless AWS/LocalStack Sync**:
   - Debounced `localStorage` auto-save (`400 ms`), **Full JSON Backup Restore**, **Layout-Only Import**, **CSV Seating Directory Export**, and **Print Banquet Chart**.
-  - Route-level lazy loading for `/studio` + Vite `manualChunks` (`react-vendor`, `konva-vendor`, `three-vendor`) + [`amplify.yml`](./amplify.yml). For AWS Cloud & Step Functions setup steps, see [next step.md](./next%20step.md).
+  - Route-level lazy loading for `/studio` + Vite `manualChunks` (`react-vendor`, `konva-vendor`, `three-vendor`) + [`amplify.yml`](./amplify.yml).
+  - Full AWS serverless backend ([`aws/template.yaml`](./aws/template.yaml)): **API Gateway + DynamoDB (`KnotPlacePlans`) + 4 Node.js 20 Lambdas + AWS Step Functions (`rsvp-repair.asl.json`)**, wired to the Studio TopBar Cloud Sync pill, `/studio?planId=` sharing, and Quick RSVP **AWS Step Functions Repair**. Works locally inside **LocalStack + Docker** with zero AWS account required (see [next step.md](./next%20step.md)).
 
 ---
 
@@ -87,7 +88,7 @@ src/
 # Install dependencies
 npm install
 
-# Run all 5 engine & persistence test suites via Vitest
+# Run all 7 engine, persistence, POV & cloud helper test suites via Vitest
 npm test
 
 # Start development server
@@ -97,4 +98,19 @@ npm run dev
 npm run build
 ```
 
-For full mathematical and algorithmic details, see [idea.md](./idea.md).
+### Run AWS Serverless Backend Locally (LocalStack + Docker)
+
+Run **API Gateway + DynamoDB + 4 Lambdas + AWS Step Functions** completely offline in Docker without needing an AWS account:
+
+```bash
+# 1. Start LocalStack container
+docker compose -f docker-compose.localstack.yml up -d
+
+# 2. Bundle Lambdas and deploy DynamoDB + Lambdas + Step Functions + API Gateway
+npm run aws:local:deploy
+
+# 3. Execute end-to-end smoke test (POST /plans -> GET /plans/:id -> POST /rsvp Step Functions -> DynamoDB)
+npm run aws:local:test
+```
+
+For real AWS deployment steps (**SAM + Amplify**), see [next step.md](./next%20step.md) and [idea.md](./idea.md).

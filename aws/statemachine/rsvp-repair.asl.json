@@ -1,0 +1,32 @@
+{
+  "Comment": "KnotPlace Winter Wedding Last-Minute RSVP & Surgical Repair Pipeline",
+  "StartAt": "ParseAndValidateRsvp",
+  "States": {
+    "ParseAndValidateRsvp": {
+      "Type": "Task",
+      "Resource": "${ParseRsvpFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": ["States.TaskFailed"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "ThermalRepairAndPersist"
+    },
+    "ThermalRepairAndPersist": {
+      "Type": "Task",
+      "Resource": "${RepairPlanFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": ["States.TaskFailed"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "End": true
+    }
+  }
+}
