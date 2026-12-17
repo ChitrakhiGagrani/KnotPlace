@@ -183,18 +183,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
         {/* Crisp Full-Bleed Winter Shaadi Photography with Slow 20s Ken Burns Zoom */}
         <div
           aria-hidden="true"
-          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center opacity-100 blur-none"
+          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center opacity-100 blur-none brightness-110 contrast-105 saturate-110"
           style={{ backgroundImage: "url('/images/hero-shaadi.jpg')" }}
         />
 
-        {/* Directional Left-to-Right Contrast Overlay + Seamless Bottom Fade */}
+        {/* Light Left-Only Readability Scrim + Tight Bottom Seam Fade so Mandap & Heaters Shine Clearly */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/55 to-slate-950/15"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-950/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950 to-transparent"
         />
 
         <div className="relative z-10 mx-auto max-w-7xl px-6 pt-6 pb-14 lg:pt-8 lg:pb-16">
