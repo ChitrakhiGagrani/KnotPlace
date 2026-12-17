@@ -16,7 +16,6 @@ import { createLastMinuteRsvpBatch, createVenuePreset, generateInitialGuests } f
 import { computeHeatmapField } from '../engine/thermalField';
 import { solveSeating } from '../engine/seatingSolver';
 import { Arena2DEditor } from './Arena2DEditor';
-import { DynamicThermalBackground } from './DynamicThermalBackground';
 
 interface LandingPageProps {
   onLaunchStudio: (presetId: 'shamiana' | 'courtyard' | 'banquet') => void;
@@ -176,41 +175,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
         </div>
       </header>
 
-      {/* Full-Bleed Blurred Shaadi Hero with Luminous Light Frost Veil & Crisp Foreground */}
+      {/* Cinematic Dark-Themed Winter Shaadi Hero with Blurred Ken Burns Backdrop & Glassmorphism */}
       <section
         id="hero-arena"
-        className="relative overflow-hidden border-b border-slate-200/80 bg-[#F7F9FC]"
+        className="relative overflow-hidden border-b border-slate-800/80 bg-slate-950"
       >
-        {/* Blurred Real Shaadi Reception Backdrop */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <img
-            src="/images/winter-shaadi-hero.jpg"
-            alt=""
-            className="h-full w-full scale-105 object-cover opacity-55 blur-[9px] saturate-125"
-          />
-          {/* Luminous Daylight Frosted Gradient Veil so typography stays high-contrast & crisp */}
-          <div className="absolute inset-0 bg-gradient-to-r from-white/94 via-white/82 to-white/64" />
-          <div className="absolute inset-0 bg-gradient-to-b from-white/40 via-transparent to-white/92" />
-        </div>
+        {/* Full-Bleed Background Image Layer with Subtle Blur & Continuous 20s Ken Burns Zoom */}
+        <div
+          aria-hidden="true"
+          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center blur-[3px]"
+          style={{ backgroundImage: "url('/images/hero-shaadi.jpg')" }}
+        />
 
-        {/* Subtle Dynamic Thermal Isolines Layered Gently Over Frosted Backdrop */}
-        <div className="opacity-70">
-          <DynamicThermalBackground />
-        </div>
+        {/* Multi-Stop Dark Warm Contrast Overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-950/85 via-slate-950/70 to-amber-950/65"
+        />
 
         <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-6 pt-12 pb-16 lg:grid-cols-12 lg:pt-16 lg:pb-20">
-          {/* Hero Foreground Copy Over Blurred Shaadi Backdrop */}
+          {/* Hero Foreground Copy */}
           <div className="space-y-6 lg:col-span-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/80 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-amber-900 shadow-xs backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/65 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-xl">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
               Thermal physics and constraint solver for 400+ winter guests
             </div>
 
-            <h1 className="font-display text-4xl leading-[1.07] font-semibold tracking-tight text-slate-950 sm:text-5xl">
+            <h1 className="font-display text-4xl leading-[1.07] font-semibold tracking-tight text-white sm:text-5xl">
               Seat 400 winter guests without freezing Grandma or seating rival uncles together.
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-slate-700">
+            <p className="max-w-xl text-base leading-relaxed text-slate-200">
               Place heaters, doors, windows, and the Shaadi Mandap inside your hall. KnotPlace
               models real winter draught plumes, clears wheelchair corridors, keeps feuding uncles
               apart, and repairs only affected floor sectors on last-minute RSVPs.
@@ -220,59 +215,59 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
               <button
                 type="button"
                 onClick={() => onLaunchStudio('shamiana')}
-                className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-md transition-all hover:bg-amber-400 hover:shadow-lg"
+                className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg transition-all hover:bg-amber-400 hover:shadow-xl"
               >
                 Launch 2D + 3D Studio
                 <ArrowUpRight className="h-4 w-4" />
               </button>
               <a
                 href="#constraints"
-                className="inline-flex items-center gap-2 rounded-full border border-slate-300/90 bg-white/90 px-5 py-3 text-sm font-semibold text-slate-800 shadow-xs backdrop-blur-md transition-colors hover:bg-white"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-slate-900/60 px-5 py-3 text-sm font-semibold text-white shadow-sm backdrop-blur-xl transition-colors hover:bg-slate-900/80"
               >
                 Explore Constraints
               </a>
             </div>
 
-            {/* Frosted Glass Telemetry Chips */}
+            {/* Frosted Glassmorphism Live Stat Cards */}
             <div className="grid grid-cols-3 gap-3 pt-2">
-              <div className="rounded-xl border border-white/90 bg-white/85 p-3.5 shadow-sm backdrop-blur-md">
-                <div className="text-xs font-medium text-slate-500">Guests Seated</div>
-                <div className="mt-1 font-display text-2xl font-semibold text-slate-950 tabular-nums">
+              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
+                <div className="text-xs font-medium text-slate-300">Guests Seated</div>
+                <div className="mt-1 font-display text-2xl font-semibold text-white tabular-nums">
                   {heroSim.evaluation.seatedGuests}/{heroSim.guests.length}
                 </div>
               </div>
-              <div className="rounded-xl border border-white/90 bg-white/85 p-3.5 shadow-sm backdrop-blur-md">
-                <div className="text-xs font-medium text-slate-500">Min Elder Temp</div>
-                <div className="mt-1 font-display text-2xl font-semibold text-amber-600 tabular-nums">
+              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
+                <div className="text-xs font-medium text-slate-300">Min Elder Temp</div>
+                <div className="mt-1 font-display text-2xl font-semibold text-amber-400 tabular-nums">
                   {heroSim.evaluation.minElderTempC}°C
                 </div>
               </div>
-              <div className="rounded-xl border border-white/90 bg-white/85 p-3.5 shadow-sm backdrop-blur-md">
-                <div className="text-xs font-medium text-slate-500">Solve Latency</div>
-                <div className="mt-1 font-display text-2xl font-semibold text-emerald-600 tabular-nums">
+              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
+                <div className="text-xs font-medium text-slate-300">Solve Latency</div>
+                <div className="mt-1 font-display text-2xl font-semibold text-emerald-400 tabular-nums">
                   {heroSim.report.durationMs} ms
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Hero Right: Floating Frosted Interactive Thermal Blueprint Card */}
+          {/* Hero Right: Frosted Glassmorphism Interactive Thermal Arena Container */}
           <div className="lg:col-span-7">
-            <div className="overflow-hidden rounded-2xl border border-white/90 bg-white/92 shadow-[0_28px_70px_-15px_rgba(15,23,42,0.22)] backdrop-blur-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-white/95 px-4 py-2.5 text-xs">
+            <div className="overflow-hidden rounded-2xl border border-white/15 bg-slate-900/65 shadow-2xl backdrop-blur-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950/50 px-4 py-2.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-                  <span className="font-semibold text-slate-900">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                  <span className="font-semibold text-white">
                     Interactive Thermal Arena — Drag any heater or table
                   </span>
                 </div>
-                <span className="font-medium text-slate-500 tabular-nums">
+                <span className="font-medium text-slate-300 tabular-nums">
                   Dirty sectors:{' '}
-                  <strong className="text-amber-700">
+                  <strong className="text-amber-300">
                     {heroSim.report.affectedPartitionIds.length}/{heroSim.report.totalPartitions}
                   </strong>
                   {' · '}
-                  Untouched: <strong className="text-emerald-700">{heroSim.report.guestsUntouched}</strong>
+                  Untouched: <strong className="text-emerald-300">{heroSim.report.guestsUntouched}</strong>
                 </span>
               </div>
 
@@ -287,7 +282,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
                   toolMode="select"
                   layers={heroLayers}
                   compact
-                  theme="light"
+                  theme="dark"
                   onSelect={() => {}}
                   onLiveVenueUpdate={(nextVenue) => {
                     const field = computeHeatmapField(nextVenue);
@@ -318,12 +313,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
               </div>
 
               {/* Instant Chaos Stress Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/90 bg-slate-50/95 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-slate-950/55 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => runHeroScenario('toggle-door')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 font-semibold text-sky-800 transition-colors hover:bg-sky-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-200 transition-colors hover:bg-sky-500/25"
                   >
                     <Wind className="h-3.5 w-3.5" />
                     {heroSim.venue.doors[0].isOpen ? 'Close Baraat Gate' : 'Open Baraat Gate'}
@@ -331,7 +326,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
                   <button
                     type="button"
                     onClick={() => runHeroScenario('fail-heater')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 font-semibold text-amber-800 transition-colors hover:bg-amber-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
                   >
                     <Flame className="h-3.5 w-3.5" />
                     {heroSim.venue.heaters[2].active ? 'Fail West Heater' : 'Restore West Heater'}
@@ -339,7 +334,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
                   <button
                     type="button"
                     onClick={() => runHeroScenario('add-rsvp')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     +8 Late RSVP
@@ -348,7 +343,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
                 <button
                   type="button"
                   onClick={() => runHeroScenario('reset')}
-                  className="rounded-full px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
+                  className="rounded-full px-2.5 py-1 font-medium text-slate-300 hover:bg-white/10 hover:text-white"
                 >
                   Reset
                 </button>
