@@ -183,14 +183,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
         {/* Full-Bleed Background Image Layer with Subtle Blur & Continuous 20s Ken Burns Zoom */}
         <div
           aria-hidden="true"
-          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center blur-[3px]"
+          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center opacity-90 blur-[1px]"
           style={{ backgroundImage: "url('/images/hero-shaadi.jpg')" }}
         />
 
-        {/* Multi-Stop Dark Warm Contrast Overlay */}
+        {/* Directional Contrast Overlay: crisp readability on left while letting Mandap & heaters glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-950/85 via-slate-950/70 to-amber-950/65"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/50 to-slate-950/35"
         />
 
         <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-6 pt-12 pb-16 lg:grid-cols-12 lg:pt-16 lg:pb-20">
