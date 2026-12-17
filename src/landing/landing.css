@@ -1,0 +1,41 @@
+/* Scoped styles for the KnotPlace landing page (/) so studio (/studio) stays dark obsidian */
+.landing-page {
+  background-color: #ffffff;
+  color: #111827;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+}
+
+.landing-page h1,
+.landing-page h2,
+.landing-page h3,
+.landing-page .font-display {
+  font-family: 'Fraunces', Georgia, serif;
+}
+
+.landing-page .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes kenBurnsZoom {
+  0% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1.12);
+  }
+}
+
+.landing-page .animate-ken-burns {
+  animation: kenBurnsZoom 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-page *,
+  .landing-page *::before,
+  .landing-page *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

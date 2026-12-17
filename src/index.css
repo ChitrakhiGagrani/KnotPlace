@@ -2,77 +2,35 @@
 
 @layer base {
   :root {
-    --bg-indigo: #0D1321;
-    --bg-plum: #171D2E;
-    --bg-elevated: #1F273D;
-    --border-hairline: #2A334D;
-    --ink-ivory: #F5EFE6;
-    --ink-muted: #A7B0C4;
-    --accent-marigold: #E89B2D;
-    --accent-sindoor: #D94148;
-    --accent-glacier: #3BA9C4;
-    --accent-sage: #34B37E;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
   }
 
-  html,
   body {
-    background-color: #FFFFFF;
-    color: #111827;
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    margin: 0;
-    padding: 0;
+    background-color: #090b10;
+    color: #f4f4f5;
   }
 
-  h1,
-  h2,
-  h3,
   .font-display {
-    font-family: 'Fraunces', Georgia, serif;
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
+    font-family: 'Playfair Display', Georgia, serif;
   }
 }
 
-/* Subtle custom scrollbar for studio sidebars */
+/* Subtle obsidian scrollbars for inspector & drawers */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0D1321;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2A334D;
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3D4A6E;
-}
-
-@keyframes kenBurnsZoom {
-  0% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1.12);
-  }
-}
-
-.animate-ken-burns {
-  animation: kenBurnsZoom 20s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+  background: rgba(255, 255, 255, 0.28);
 }

@@ -1,10 +1,22 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import './index.css';
+import App from './App';
+import { LandingPage } from './landing/LandingPage';
+import { hydrateWorkspaceFromStorage, initWorkspacePersistence } from './store/persistence';
+
+hydrateWorkspaceFromStorage();
+initWorkspacePersistence();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
-  </StrictMode>,
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/studio" element={<App />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  </StrictMode>
 );

@@ -1,41 +1,47 @@
 # KnotPlace — Shaadi Seating Solver
 
-An interactive **2D CAD + 3D Three.js Winter Wedding Seating Simulator & Dirty-Partition Constraint Solver** built to seat **400+ guests** across realistic thermal, draught, accessibility, and social-rivalry constraints.
+An interactive **2D Konva CAD + 3D Three.js (`@react-three/fiber`) Winter Wedding Seating Simulator & Constraint Solver** built to seat **400 guests** across thermal, draught, wheelchair accessibility, Mandap sightline, acoustic, and family-rivalry constraints.
 
 ## The Problem
 
 At an outdoor or semi-enclosed Indian winter wedding:
-- **Everyone wants the warm tables** near heaters and the Mandap.
-- **Grandparents and infants** must stay warm (`≥19.2°C` perceived) and shielded from door/window draughts (`≤0.34 m/s`).
-- **Wheelchair guests** require accessible tables with reserved slots and verified clear aisle paths (`≥1.05m` clearance).
-- **Feuding uncles** (*Chacha Ramesh* vs *Mama Suresh*, *Tauji Mahendra* vs *Fufaji Harbans*, etc.) must never share a table—and ideally avoid adjacent tables.
-- **Live chaos strikes**: Someone props open the Baraat gate, a west-wing heater fails, a window leaks cold air, or an outstation family RSVPs `+8` at the last minute.
+- **Everyone wants the warm tables** near patio heaters and the Shaadi Mandap.
+- **Grandparents and elders** must be shielded from open entry-door draught plumes and cold window perimeters.
+- **Wheelchair guests** require accessible spacing (`≥1.3m` clear corridors) while staying seated with their families.
+- **Feuding relatives** (*Sharma Uncle* vs *Verma Uncle*, etc.) must never share a table and must stay separated beyond `5.0m`.
+- **Last-minute chaos strikes**: Someone leaves the main gate open during a winter gale, a patio heater fails, tables get moved, or a family RSVPs at the last minute over WhatsApp.
 
-**KnotPlace** solves this with a physics-informed 2D thermal-diffusion & draught field combined with a **dirty-partition incremental re-solver** that repairs only impacted sectors in milliseconds without scrambling unaffected tables.
+**KnotPlace** runs a `56 × 42` advection-diffusion thermal PDE together with a non-blocking **Web Worker Simulated Annealing + Surgical Repair solver** that repairs conflicts and late RSVPs while keeping ~90%+ of unaffected guests anchored.
 
 ---
 
 ## Key Features
 
-- **Interactive Room & Fixture Simulator**: Configure room width/depth (`24–46m × 18–34m`), outdoor winter temperature (`0–14°C`), and base ambient temperature. Add, drag, resize, or toggle **Heaters** (Brass Patio, Tower Blower, Heritage Sigri), **Doors** (with open/closed draught plumes & wheelchair ramps), **Windows** (drafty vs double-glazed), **Banquet Tables**, and the **Shaadi Mandap**.
-- **Real-Time Physics Heatmap**: `56 × 38` finite-difference Jacobi heat-diffusion grid modeling exterior wall cooling, directional door/window cold draught plumes, wind-chill effective temperature, Mandap sightline scores, and wheelchair aisle clearance.
-- **Dirty-Partition Incremental Repair**: Compares `4 × 3` sector snapshots (`A1..C4`) after every edit. Clean sectors stay anchored while impacted sectors and late-RSVP families re-optimize in milliseconds with an auditable relocation diff log.
-- **Manual Guest & Table Control**: Pin/lock tables or individual guests, drag tables around the hall, toggle wheelchair accessibility, or manually move any guest to any table with instant live constraint alerts.
-- **2D Blueprint + 3D Three.js Walkthrough**: Split-screen or full-screen 2D CAD canvas paired with an interactive 3D WebGL venue featuring a dynamic thermal floor texture, ornate Mandap with flickering Havan fire, animated cold-draught mist streams, 400+ seated guest tokens, and overhead rivalry arcs.
-- **One-Click Wedding Stress Tests**:
-  - `+8 Last-Minute RSVP Family` (includes an elder + wheelchair guest)
-  - `Open Doors + Cold Gale`
-  - `Fail One West Heater`
-  - `Seat Rival Uncles Together` (live conflict alert + one-click Auto-Repair)
+- **Cinematic Landing Page & Deep-Linked Venue Blueprints** (`src/landing/LandingPage.tsx`):
+  - Full-bleed Ken Burns Shaadi hero, Bento constraint breakdown, and 3 starter venue presets (*Classic Banquet Hall* 400 seats, *Open Lawn Tent* 192 seats, *L-Shaped Heritage Hall* 168 seats) linking directly into `/studio?preset=<id>`.
+- **2D Advection-Diffusion Thermal PDE (`src/engine/thermalField.ts`)**:
+  - `56 × 42` grid (`40` Jacobi iterations) with zero-GC `Float32Array` scratch buffers, structural `pillarMask` shadows, L-shaped hall cutouts, heater radii/toggles, open/closed door & window draught vectors, and wind-chill `perceivedTempC`.
+- **Non-Blocking Web Worker Solver & Surgical Repair (`src/engine/solverCore.ts`, `src/engine/solver.worker.ts`)**:
+  - Solves 400 guests across 40 tables in `< 350 ms` on a background Worker (`60 FPS` UI).
+  - Supports **1-Click Surgical Repair** with stability penalty (`Undo Last Repair` snapshot rollback) so chaos triggers and late RSVPs keep most guests untouched.
+- **Live Conflict Linter & Overflow Dock (`src/engine/conflictLinter.ts`, `src/components/ConflictOverflowDrawer.tsx`)**:
+  - Validates same-table & `≤5.0m` rivalries, elderly draught exposure, wheelchair clearances, overcapacity, and unassigned overflow guests in real time (`< 2 ms`), rendering crimson 2D & 3D alert arcs.
+- **Offline WhatsApp / Natural-Language RSVP Parser (`src/engine/rsvpParser.ts`, `src/components/QuickRsvpModal.tsx`)**:
+  - Paste raw text lines (e.g., family headcount, wheelchair/elderly tags, rival uncle names) to parse and add families cleanly into the studio.
+- **2D Konva CAD + 3D R3F Split Studio (`src/components/editor2d/`, `src/components/simulator3d/`)**:
+  - **2D Konva**: Drag & rotate round/rectangular tables and fixtures (`mandap`, `door`, `window`, `heater`, `dj`, `pillar`, `buffet`, `exit`) with solid-object overlap checks, multi-select align/duplicate, and thermal/group overlays.
+  - **3D Walkthrough**: `@react-three/fiber` + `@react-three/drei` scene featuring an ornate Mandap, glowing brass heaters, animated cold-draught particles, instanced chairs (`ChairsInstanced3D`), thermal floor texture, and 3D rivalry arcs.
+- **Persistence, Backup & Export (`src/store/persistence.ts`, `src/engine/exportUtils.ts`)**:
+  - Debounced `localStorage` auto-save (`400 ms`), **Full JSON Backup Restore**, **Layout-Only Import**, **CSV Seating Directory Export**, and **Print Banquet Chart**.
 
 ---
 
 ## Tech Stack
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide Icons
-- **2D CAD & Heatmap**: High-DPI HTML5 Canvas with bilinear thermal field & pointer dragging
-- **3D Visualizer**: Three.js WebGL (`OrbitControls`, raycasting, dynamic `CanvasTexture`, animated draught particles)
-- **Testing & Build**: Vitest, Vite 6
+- **Frontend & State**: React 19, TypeScript, React Router, Zustand, Tailwind CSS v4, Lucide Icons
+- **2D CAD**: Konva + `react-konva`
+- **3D Visualizer**: Three.js + `@react-three/fiber` + `@react-three/drei`
+- **Compute & Testing**: Web Workers, Vite 6, Vitest
 
 ---
 
@@ -43,21 +49,31 @@ At an outdoor or semi-enclosed Indian winter wedding:
 
 ```text
 src/
-├── types/venue.ts                  # Room, fixtures, guests, heatmap, partition diff & report types
-├── data/presets.ts                 # 400-guest realistic wedding dataset, late-RSVP packs & 3 venue presets
+├── landing/LandingPage.tsx          # Editorial landing page + preset launchers
+├── App.tsx                          # Studio workbench (/studio) with 2D / Split / 3D views
+├── store/
+│   ├── venueStore.ts                # Venue layout, undo/redo history, multi-select & tool actions
+│   ├── guestStore.ts                # 400-guest roster, Web Worker solver & surgical repair state
+│   └── persistence.ts               # Debounced localStorage auto-save & hydration
 ├── engine/
-│   ├── geometry.ts                 # Wall-snapping, Mandap exclusion, partition bounds & auto-table layout
-│   ├── thermalField.ts             # 2D heat-diffusion PDE, draught plumes, wind-chill & clearance field
-│   ├── seatingSolver.ts            # Dirty-partition detector, family packing & min-conflict swap repair
-│   └── __tests__/solver.test.ts    # Vitest suite covering 400-guest solve, outages & +8 RSVP repair
-├── utils/thermalColor.ts           # Shared perceptual colormap (9°C glacier teal -> 27°C marigold ember)
+│   ├── thermalField.ts              # 56×42 advection-diffusion PDE + pillar masks + wind-chill
+│   ├── spatialScore.ts              # Per-table comfort, Mandap sightline & wheelchair corridor scoring
+│   ├── solverCore.ts                # Seeded SA / LNS optimization & stability-preserving repair
+│   ├── solver.worker.ts             # Background Web Worker wrapper
+│   ├── conflictLinter.ts            # Real-time <2ms constraint & 5m rivalry linter
+│   ├── rsvpParser.ts                # Natural-language / WhatsApp RSVP line parser
+│   ├── exportUtils.ts               # JSON backup/layout import, CSV directory & printable chart
+│   └── *.test.ts                    # Unit test suites wrapped by vitestSuites.test.ts
 ├── components/
-│   ├── LandingPage.tsx             # Architectural landing page with live interactive hero mini-arena
-│   ├── Arena2DEditor.tsx           # Interactive 2D thermal CAD canvas with drag & drop + thermal probe
-│   ├── Venue3DVisualizer.tsx       # Three.js 3D venue walkthrough with thermal floor & animated draughts
-│   ├── StudioSidebarLeft.tsx       # Placement tools, room/climate sliders, layers & stress tests
-│   └── StudioInspectorRight.tsx    # Fixture/table inspector, 400-guest search & partition diff log
-└── App.tsx                         # Studio workbench orchestration
+│   ├── editor2d/                    # Konva 2D interactive floor plan & thermal overlay
+│   ├── simulator3d/                 # React Three Fiber 3D hall, Mandap, heaters & draught particles
+│   ├── TopBar.tsx                   # Venue/Import/Export menus, Chaos triggers & Repair controls
+│   ├── ToolPalette.tsx              # Dockable table & fixture placement tools
+│   ├── PropertiesPanel.tsx          # Live inspector for tables, fixtures & seating weights
+│   └── GuestManagerModal.tsx / QuickRsvpModal.tsx / ConflictOverflowDrawer.tsx
+└── data/
+    ├── presets.ts                   # Classic Banquet (400), Open Lawn Tent (192), L-Shaped Hall (168)
+    └── demoGuests.ts                # 400-guest winter wedding clan & rivalry generator
 ```
 
 ---
@@ -68,7 +84,7 @@ src/
 # Install dependencies
 npm install
 
-# Run unit tests (thermal engine + 400-guest & RSVP incremental solver)
+# Run all 5 engine & persistence test suites via Vitest
 npm test
 
 # Start development server
@@ -78,8 +94,4 @@ npm run dev
 npm run build
 ```
 
----
-
-## Design & Architecture Details
-
-For the full mathematical formulation of the thermal-draught field and dirty-partition incremental algorithm, see [idea.md](./idea.md).
+For full mathematical and algorithmic details, see [idea.md](./idea.md).

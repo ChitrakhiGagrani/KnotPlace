@@ -1,224 +1,74 @@
-export type WallEdge = 'north' | 'south' | 'east' | 'west';
+export type FixtureType =
+  | 'mandap'
+  | 'door'
+  | 'window'
+  | 'heater'
+  | 'dj'
+  | 'pillar'
+  | 'buffet'
+  | 'exit';
 
-export type HeaterKind = 'brass-patio' | 'tower-blower' | 'sigri-brazier';
+export type TableShape = 'round' | 'rect';
 
-export interface RoomConfig {
-  widthM: number;
-  heightM: number;
-  outdoorTempC: number;
-  baseAmbientC: number;
-  presetId: string;
-  presetName: string;
-  partitionCols: number;
-  partitionRows: number;
+export type HallShape = 'rect' | 'l-shaped';
+
+export type VenueEnvironmentType = 'banquet' | 'tent' | 'l-hall';
+
+export interface Hall {
+  width: number; // meters
+  length: number; // meters
+  shape: HallShape;
+  cutoutWidth: number; // meters from top-right corner when shape === 'l-shaped'
+  cutoutLength: number; // meters from top-right corner when shape === 'l-shaped'
+  ceilingHeight: number; // meters
+  venueType: VenueEnvironmentType;
 }
 
-export interface DoorFixture {
+export interface Fixture {
+  id: string;
+  type: FixtureType;
+  label: string;
+  x: number; // center X in meters (0..hall.width)
+  y: number; // center Y in meters (0..hall.length)
+  width: number; // meters
+  height: number; // meters (depth in 2D top-down)
+  rotation: number; // degrees clockwise
+  effectRadius: number; // meters (warmth radius, draught zone, or acoustic reach)
+  strength?: number; // 1..3 intensity for heaters or draughts
+  enabled?: boolean; // optional active toggle (defaults to true; heaters can be disabled)
+  isOpen?: boolean; // optional open/closed toggle for doors & windows (defaults to true)
+}
+
+export interface Table {
   id: string;
   label: string;
-  edge: WallEdge;
-  /** 0..1 normalized position along the wall */
-  offsetRatio: number;
-  widthM: number;
-  isOpen: boolean;
-  /** 0.2..1.5 multiplier for cold wind infiltration */
-  draughtIntensity: number;
-  accessible: boolean;
+  shape: TableShape;
+  x: number; // center X in meters
+  y: number; // center Y in meters
+  width: number; // diameter for round, width for rect (meters)
+  height: number; // diameter for round, depth for rect (meters)
+  rotation: number; // degrees clockwise
+  capacity: number; // 4..12 seats
+  isLocked: boolean;
 }
 
-export interface WindowFixture {
-  id: string;
-  label: string;
-  edge: WallEdge;
-  offsetRatio: number;
-  widthM: number;
-  drafty: boolean;
-  chillFactor: number;
-}
-
-export interface HeaterFixture {
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-  powerKw: number;
-  radiusM: number;
-  active: boolean;
-  kind: HeaterKind;
-}
-
-export interface MandapConfig {
-  x: number;
-  y: number;
-  widthM: number;
-  heightM: number;
-  havanHeatKw: number;
-  clearRadiusM: number;
-}
-
-export interface BanquetTable {
-  id: string;
-  number: number;
-  label: string;
-  x: number;
-  y: number;
-  radiusM: number;
-  capacity: number;
-  wheelchairSlots: number;
-  wheelchairAccessible: boolean;
-  locked: boolean;
-  partitionId: string;
-}
-
-export type GuestSide = 'Bride' | 'Groom' | 'Mutual';
-export type AgeGroup = 'Elder' | 'Adult' | 'Youth' | 'Child';
-export type MobilityNeed = 'standard' | 'wheelchair';
-export type WarmthNeed = 'critical' | 'high' | 'normal';
-export type VipTier = 'elder-vip' | 'family-vip' | 'guest';
-
-export interface Guest {
-  id: string;
+export interface VenueLayout {
+  version: 1;
   name: string;
-  familyId: string;
-  familyName: string;
-  side: GuestSide;
-  ageGroup: AgeGroup;
-  mobility: MobilityNeed;
-  warmthNeed: WarmthNeed;
-  vipTier: VipTier;
-  conflictsWith: string[];
-  assignedTableId: string | null;
-  locked: boolean;
-  isLastMinuteRsvp?: boolean;
-  note?: string;
+  hall: Hall;
+  fixtures: Fixture[];
+  tables: Table[];
 }
 
-export interface VenueState {
-  room: RoomConfig;
-  mandap: MandapConfig;
-  doors: DoorFixture[];
-  windows: WindowFixture[];
-  heaters: HeaterFixture[];
-  tables: BanquetTable[];
-}
+export type EditorTool = 'select' | 'pan' | FixtureType | 'table-round' | 'table-rect';
 
-export interface HeatmapCell {
-  gx: number;
-  gy: number;
-  x: number;
-  y: number;
-  tempC: number;
-  draughtSpeed: number;
-  effectiveTempC: number;
-  mandapScore: number;
-  accessibleClearance: number;
-  partitionId: string;
-}
+export type ViewMode = '2d' | 'split' | '3d';
 
-export interface HeatmapField {
-  cols: number;
-  rows: number;
-  cellWidthM: number;
-  cellHeightM: number;
-  cells: HeatmapCell[];
-  minEffectiveTempC: number;
-  maxEffectiveTempC: number;
-  computedAtMs: number;
-}
+export type DockPosition = 'left' | 'right' | 'bottom';
 
-export interface PartitionSnapshot {
+export interface SelectedItem {
+  kind: 'table' | 'fixture';
   id: string;
-  col: number;
-  row: number;
-  label: string;
-  bounds: { x0: number; y0: number; x1: number; y1: number };
-  avgEffectiveTempC: number;
-  minEffectiveTempC: number;
-  maxDraught: number;
-  wheelchairClearRatio: number;
-  mandapScore: number;
-  tableIds: string[];
-  fixtureHash: string;
 }
 
-export interface PartitionDelta {
-  partitionId: string;
-  label: string;
-  deltaTempC: number;
-  deltaDraught: number;
-  clearanceChanged: boolean;
-  fixtureChanged: boolean;
-  affected: boolean;
-  reason: string;
-}
-
-export interface ConflictIssue {
-  type: 'rivalry' | 'wheelchair' | 'cold-elder' | 'draught-elder' | 'overcapacity' | 'adjacent-rivalry' | 'overlap';
-  severity: 'hard' | 'soft';
-  message: string;
-  tableId: string;
-  guestIds: string[];
-}
-
-export interface TableMetrics {
-  tableId: string;
-  avgTempC: number;
-  effectiveTempC: number;
-  maxDraught: number;
-  mandapScore: number;
-  wheelchairPathClear: boolean;
-  overlapWarning: boolean;
-  comfortScore: number;
-  partitionId: string;
-  issues: ConflictIssue[];
-}
-
-export interface RelocationEvent {
-  guestId: string;
-  guestName: string;
-  familyName: string;
-  fromTableId: string | null;
-  fromTableLabel: string;
-  toTableId: string;
-  toTableLabel: string;
-  reason: string;
-}
-
-export interface SolveReport {
-  mode: 'full' | 'incremental';
-  triggerReason: string;
-  timestamp: number;
-  durationMs: number;
-  heatmapDurationMs: number;
-  affectedPartitionIds: string[];
-  totalPartitions: number;
-  partitionDeltas: PartitionDelta[];
-  guestsMoved: number;
-  guestsUntouched: number;
-  totalGuests: number;
-  seatedGuests: number;
-  hardViolations: number;
-  softViolations: number;
-  comfortScore: number;
-  avgElderTempC: number;
-  avgGuestTempC: number;
-  minElderTempC: number;
-  wheelchairSatisfied: number;
-  wheelchairTotal: number;
-  rivalryPairsSeparated: number;
-  rivalryPairsTotal: number;
-  familiesIntact: number;
-  familiesTotal: number;
-  issues: ConflictIssue[];
-  relocations: RelocationEvent[];
-  explanations: string[];
-}
-
-export type SelectedEntity =
-  | { kind: 'table'; id: string }
-  | { kind: 'heater'; id: string }
-  | { kind: 'door'; id: string }
-  | { kind: 'window'; id: string }
-  | { kind: 'mandap' }
-  | { kind: 'guest'; id: string }
-  | null;
+export type SelectedEntity = SelectedItem | null;
