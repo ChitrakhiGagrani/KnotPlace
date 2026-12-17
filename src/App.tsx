@@ -136,6 +136,11 @@ export const App: React.FC = () => {
           batchDeleteSelected();
         }
       } else if (e.key === 'Escape') {
+        const st = useVenueStore.getState();
+        if (st.seatPovTableId) {
+          st.exitSeatPov();
+          return;
+        }
         clearSelection();
         setActiveTool('select');
       }

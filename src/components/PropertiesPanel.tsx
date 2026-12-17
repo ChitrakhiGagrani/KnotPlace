@@ -73,6 +73,9 @@ export const PropertiesPanel: React.FC = () => {
   const selectSingle = useVenueStore((s) => s.selectSingle);
   const toggleSelectedItem = useVenueStore((s) => s.toggleSelectedItem);
   const clearSelection = useVenueStore((s) => s.clearSelection);
+  const seatPovTableId = useVenueStore((s) => s.seatPovTableId);
+  const enterSeatPov = useVenueStore((s) => s.enterSeatPov);
+  const exitSeatPov = useVenueStore((s) => s.exitSeatPov);
 
   const updateTable = useVenueStore((s) => s.updateTable);
   const deleteTable = useVenueStore((s) => s.deleteTable);
@@ -748,21 +751,42 @@ export const PropertiesPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-white/[0.06] flex gap-2">
+              <div className="pt-2 border-t border-white/[0.06] space-y-2">
                 <button
                   type="button"
-                  onClick={() => duplicateTable(singleTable.id)}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 cursor-pointer"
+                  onClick={() =>
+                    seatPovTableId === singleTable.id
+                      ? exitSeatPov()
+                      : enterSeatPov(singleTable.id, null)
+                  }
+                  className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    seatPovTableId === singleTable.id
+                      ? 'bg-[#E5B869] text-[#090B10] border-[#E5B869]'
+                      : 'bg-[#E5B869]/15 text-[#E5B869] hover:bg-[#E5B869]/25 border-[#E5B869]/40'
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5" /> Duplicate
+                  <Eye className="w-3.5 h-3.5" />
+                  {seatPovTableId === singleTable.id
+                    ? 'Exit 3D Seat POV'
+                    : 'Sit Here (3D Seat POV)'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => deleteTable(singleTable.id)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete
-                </button>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => duplicateTable(singleTable.id)}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteTable(singleTable.id)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                </div>
               </div>
             </div>
           </div>

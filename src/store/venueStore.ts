@@ -152,7 +152,16 @@ interface VenueStoreState {
   thermalConfig: { windMultiplier: number; outsideTempC: number };
   presetLoadNonce: number;
 
+  // First-person 3D "Seat POV" camera state
+  seatPovTableId: string | null;
+  seatPovChairIndex: number | null;
+  seatPovRecenterNonce: number;
+
   setViewMode: (mode: ViewMode) => void;
+  enterSeatPov: (tableId: string, chairIndex?: number | null) => void;
+  setSeatPovChairIndex: (chairIndex: number) => void;
+  recenterSeatPov: () => void;
+  exitSeatPov: () => void;
   setThermalConfig: (patch: Partial<{ windMultiplier: number; outsideTempC: number }>) => void;
   resetEnvironment: () => void;
   toggleFixtureOpen: (id: string) => void;
@@ -238,8 +247,34 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
   future: [],
   thermalConfig: { windMultiplier: 1.0, outsideTempC: 7.0 },
   presetLoadNonce: 0,
+  seatPovTableId: null,
+  seatPovChairIndex: null,
+  seatPovRecenterNonce: 0,
 
   setViewMode: (viewMode) => set({ viewMode }),
+  enterSeatPov: (tableId, chairIndex = null) =>
+    set((s) => {
+      const exists = s.venue.tables.some((t) => t.id === tableId);
+      if (!exists) return s;
+      return {
+        seatPovTableId: tableId,
+        seatPovChairIndex: chairIndex,
+        seatPovRecenterNonce: s.seatPovRecenterNonce + 1,
+        selectedItems: [{ kind: 'table', id: tableId }],
+        // Ensure the 3D scene is visible if user triggered Seat POV from 2D-only mode
+        viewMode: s.viewMode === '2d' ? 'split' : s.viewMode,
+      };
+    }),
+  setSeatPovChairIndex: (chairIndex) =>
+    set((s) => ({
+      seatPovChairIndex: chairIndex,
+      seatPovRecenterNonce: s.seatPovRecenterNonce + 1,
+    })),
+  recenterSeatPov: () =>
+    set((s) => ({
+      seatPovRecenterNonce: s.seatPovRecenterNonce + 1,
+    })),
+  exitSeatPov: () => set({ seatPovTableId: null, seatPovChairIndex: null }),
   setThermalConfig: (patch) =>
     set((s) => ({
       thermalConfig: { ...s.thermalConfig, ...patch },
@@ -403,6 +438,8 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
       venue: cloned,
       selectedItems: [],
       activeTool: 'select',
+      seatPovTableId: null,
+      seatPovChairIndex: null,
       thermalConfig: { windMultiplier: 1.0, outsideTempC: 7.0 },
       presetLoadNonce: s.presetLoadNonce + 1,
     }));
@@ -433,6 +470,8 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
         thermalConfig: nextThermal,
         selectedItems: [],
         activeTool: 'select',
+        seatPovTableId: null,
+        seatPovChairIndex: null,
         ...(recordHistory ? {} : { past: [], future: [] }),
       };
     });
@@ -451,6 +490,8 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
         tables: [],
       },
       selectedItems: [],
+      seatPovTableId: null,
+      seatPovChairIndex: null,
     }));
   },
 
@@ -584,6 +625,7 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
         tables: s.venue.tables.filter((t) => t.id !== id),
       },
       selectedItems: s.selectedItems.filter((it) => !(it.kind === 'table' && it.id === id)),
+      ...(s.seatPovTableId === id ? { seatPovTableId: null, seatPovChairIndex: null } : {}),
     }));
   },
 
@@ -1217,6 +1259,9 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
         fixtures: s.venue.fixtures.filter((f) => !fixtureIds.has(f.id)),
       },
       selectedItems: [],
+      ...(s.seatPovTableId && tableIds.has(s.seatPovTableId)
+        ? { seatPovTableId: null, seatPovChairIndex: null }
+        : {}),
     }));
   },
 }));

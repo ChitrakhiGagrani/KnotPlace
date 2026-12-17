@@ -2,7 +2,7 @@ import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState 
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, Line, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { Compass, Hand, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Compass, Crosshair, Eye, Hand, LogOut, RotateCcw } from 'lucide-react';
 import { isItemSelected, useVenueStore } from '../../store/venueStore';
 import { useGuestStore } from '../../store/guestStore';
 import { evaluateVenueTables, getCachedThermalField } from '../../engine/spatialScore';
@@ -11,6 +11,12 @@ import { renderThermalCanvas } from '../../engine/thermalField';
 import { getGroupTableColor, getWarmthTableColor } from '../../utils/heatmap';
 import { getActiveCanvasPane, setActiveCanvasPane } from '../../utils/activePane';
 import { getHallPolygon } from '../../utils/geometry';
+import {
+  computeSeatPovPose,
+  OVERVIEW_FOV,
+  SEAT_POV_FOV,
+  SeatPovPose,
+} from '../../utils/seatPov';
 import { ChairsInstanced3D } from './ChairsInstanced3D';
 import { Tables3D } from './Tables3D';
 import { Mandap3D } from './Mandap3D';
@@ -78,22 +84,107 @@ const FpsCounter: React.FC<{ onFps: (fps: number) => void }> = ({ onFps }) => {
 };
 
 /**
- * Handles smooth WASD / Arrow-Key horizontal floor-plane camera glide
- * and exposes camera+controls reset helper.
+ * Handles smooth WASD / Arrow-Key horizontal floor-plane camera glide,
+ * smooth animated transitions into/out of First-Person Seat POV (y = 1.25m),
+ * reactive tracking when tables/pillars/mandap move live, and view reset.
  */
 const CameraRig3D: React.FC<{
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
   keysRef: React.RefObject<Set<string>>;
   shiftRef: React.RefObject<boolean>;
+  seatPovPose: SeatPovPose | null;
+  seatPovTableId: string | null;
+  seatPovRecenterNonce: number;
   onReady: (api: { resetView: () => void }) => void;
-}> = ({ controlsRef, keysRef, shiftRef, onReady }) => {
+}> = ({
+  controlsRef,
+  keysRef,
+  shiftRef,
+  seatPovPose,
+  seatPovTableId,
+  seatPovRecenterNonce,
+  onReady,
+}) => {
   const { camera } = useThree();
   const forwardRef = useRef(new THREE.Vector3());
   const rightRef = useRef(new THREE.Vector3());
 
+  const transitionRef = useRef<'none' | 'to-seat' | 'to-overview' | 'to-default'>('none');
+  const savedOverviewRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const prevSeatTableRef = useRef<string | null>(null);
+  const prevPoseKeyRef = useRef<string>('');
+  const prevNonceRef = useRef<number>(seatPovRecenterNonce);
+
+  const desiredEyeRef = useRef(new THREE.Vector3());
+  const desiredTargetRef = useRef(new THREE.Vector3());
+  const overviewPosRef = useRef(new THREE.Vector3(...DEFAULT_CAM_POS));
+  const overviewTargetRef = useRef(new THREE.Vector3(...DEFAULT_TARGET));
+
+  // Cancel scripted glide if user grabs controls while transitioning in Seat POV or overview
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const onControlStart = () => {
+      if (transitionRef.current === 'to-overview' || transitionRef.current === 'to-default') {
+        transitionRef.current = 'none';
+      } else if (transitionRef.current === 'to-seat') {
+        // Snap eye position cleanly before releasing target lock so user orbits from the chair
+        camera.position.copy(desiredEyeRef.current);
+        transitionRef.current = 'none';
+      }
+    };
+    controls.addEventListener('start', onControlStart);
+    return () => controls.removeEventListener('start', onControlStart);
+  }, [camera, controlsRef]);
+
+  // Trigger camera transitions on Seat POV entry, seat/table/layout updates, recenter, or exit
+  useEffect(() => {
+    const controls = controlsRef.current;
+    const prevTable = prevSeatTableRef.current;
+
+    if (seatPovTableId && seatPovPose) {
+      if (!prevTable) {
+        // Entering Seat POV from aerial/free camera: preserve current overview pose
+        savedOverviewRef.current = {
+          pos: camera.position.clone(),
+          target: controls ? controls.target.clone() : new THREE.Vector3(...DEFAULT_TARGET),
+        };
+      }
+
+      const poseKey = `${seatPovTableId}:${seatPovPose.seatIndex}:${seatPovPose.eyePos[0].toFixed(3)},${seatPovPose.eyePos[2].toFixed(3)}:${seatPovPose.gazePoint[0].toFixed(3)},${seatPovPose.gazePoint[2].toFixed(3)}`;
+      const nonceChanged = seatPovRecenterNonce !== prevNonceRef.current;
+
+      if (poseKey !== prevPoseKeyRef.current || nonceChanged || !prevTable) {
+        desiredEyeRef.current.set(...seatPovPose.eyePos);
+        desiredTargetRef.current.set(...seatPovPose.orbitTarget);
+        transitionRef.current = 'to-seat';
+        prevPoseKeyRef.current = poseKey;
+        prevNonceRef.current = seatPovRecenterNonce;
+      }
+    } else if (prevTable && !seatPovTableId) {
+      // Exiting Seat POV: smoothly return to saved pre-POV overview
+      const saved = savedOverviewRef.current;
+      overviewPosRef.current.copy(saved ? saved.pos : new THREE.Vector3(...DEFAULT_CAM_POS));
+      overviewTargetRef.current.copy(saved ? saved.target : new THREE.Vector3(...DEFAULT_TARGET));
+      transitionRef.current = 'to-overview';
+      prevPoseKeyRef.current = '';
+    }
+
+    prevSeatTableRef.current = seatPovTableId;
+  }, [camera, controlsRef, seatPovPose, seatPovTableId, seatPovRecenterNonce]);
+
   useEffect(() => {
     const resetView = () => {
       const controls = controlsRef.current;
+      transitionRef.current = 'none';
+      savedOverviewRef.current = null;
+      if (useVenueStore.getState().seatPovTableId) {
+        useVenueStore.getState().exitSeatPov();
+      }
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.fov = OVERVIEW_FOV;
+        camera.updateProjectionMatrix();
+      }
       camera.position.set(...DEFAULT_CAM_POS);
       if (controls) {
         controls.target.set(...DEFAULT_TARGET);
@@ -105,9 +196,64 @@ const CameraRig3D: React.FC<{
   }, [camera, controlsRef, onReady]);
 
   useFrame((_, delta) => {
-    const keys = keysRef.current;
     const controls = controlsRef.current;
-    if (!keys || keys.size === 0 || !controls) return;
+    if (!controls) return;
+    const dt = Math.min(delta, 0.05);
+
+    // Smoothly interpolate PerspectiveCamera FOV between Overview (44°) and Seat POV (58°)
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const targetFov = seatPovTableId ? SEAT_POV_FOV : OVERVIEW_FOV;
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
+        camera.updateProjectionMatrix();
+      } else if (camera.fov !== targetFov) {
+        camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    // Animated transition to Seat POV or back to Overview
+    if (transitionRef.current === 'to-seat' && seatPovPose) {
+      const alpha = 1 - Math.exp(-9 * dt);
+      camera.position.lerp(desiredEyeRef.current, alpha);
+      controls.target.lerp(desiredTargetRef.current, alpha);
+      controls.update();
+
+      if (
+        camera.position.distanceTo(desiredEyeRef.current) < 0.015 &&
+        controls.target.distanceTo(desiredTargetRef.current) < 0.015
+      ) {
+        camera.position.copy(desiredEyeRef.current);
+        controls.target.copy(desiredTargetRef.current);
+        controls.update();
+        transitionRef.current = 'none';
+      }
+      return;
+    }
+
+    if (transitionRef.current === 'to-overview' || transitionRef.current === 'to-default') {
+      const alpha = 1 - Math.exp(-8 * dt);
+      camera.position.lerp(overviewPosRef.current, alpha);
+      controls.target.lerp(overviewTargetRef.current, alpha);
+      controls.update();
+
+      if (
+        camera.position.distanceTo(overviewPosRef.current) < 0.08 &&
+        controls.target.distanceTo(overviewTargetRef.current) < 0.08
+      ) {
+        camera.position.copy(overviewPosRef.current);
+        controls.target.copy(overviewTargetRef.current);
+        controls.update();
+        transitionRef.current = 'none';
+      }
+      return;
+    }
+
+    // Disable aerial WASD floor panning while seated in First-Person Seat POV
+    if (seatPovTableId) return;
+
+    const keys = keysRef.current;
+    if (!keys || keys.size === 0) return;
     const mode = useVenueStore.getState().viewMode;
     if (mode === 'split' && getActiveCanvasPane() !== '3d') return;
 
@@ -120,7 +266,6 @@ const CameraRig3D: React.FC<{
 
     if (fwdInput === 0 && rightInput === 0) return;
 
-    const dt = Math.min(delta, 0.05);
     const speed = (shiftRef.current ? 24 : 12) * dt;
 
     const fwd = forwardRef.current;
@@ -271,6 +416,13 @@ export const Venue3DCanvas: React.FC = () => {
   const selectedItems = useVenueStore((s) => s.selectedItems);
   const showEffectZones = useVenueStore((s) => s.showEffectZones);
   const clearSelection = useVenueStore((s) => s.clearSelection);
+  const seatPovTableId = useVenueStore((s) => s.seatPovTableId);
+  const seatPovChairIndex = useVenueStore((s) => s.seatPovChairIndex);
+  const seatPovRecenterNonce = useVenueStore((s) => s.seatPovRecenterNonce);
+  const enterSeatPov = useVenueStore((s) => s.enterSeatPov);
+  const setSeatPovChairIndex = useVenueStore((s) => s.setSeatPovChairIndex);
+  const recenterSeatPov = useVenueStore((s) => s.recenterSeatPov);
+  const exitSeatPov = useVenueStore((s) => s.exitSeatPov);
 
   const heatmapMode = useGuestStore((s) => s.heatmapMode);
   const assignments = useGuestStore((s) => s.assignments);
@@ -340,6 +492,47 @@ export const Venue3DCanvas: React.FC = () => {
 
   const totalChairs = venue.tables.reduce((acc, t) => acc + t.capacity, 0);
 
+  const tableMetricsMap = useMemo(
+    () => evaluateVenueTables(venue, thermalConfig),
+    [venue, thermalConfig]
+  );
+
+  const mandapFixture = useMemo(
+    () => venue.fixtures.find((f) => f.type === 'mandap') ?? null,
+    [venue.fixtures]
+  );
+
+  const activeSeatPovTable = useMemo(
+    () => (seatPovTableId ? venue.tables.find((t) => t.id === seatPovTableId) ?? null : null),
+    [seatPovTableId, venue.tables]
+  );
+
+  const activeSeatPovPose = useMemo(() => {
+    if (!activeSeatPovTable) return null;
+    return computeSeatPovPose(
+      activeSeatPovTable,
+      seatPovChairIndex,
+      mandapFixture,
+      venue.hall
+    );
+  }, [activeSeatPovTable, seatPovChairIndex, mandapFixture, venue.hall]);
+
+  const activeSeatPovMetrics = activeSeatPovTable
+    ? tableMetricsMap[activeSeatPovTable.id] ?? null
+    : null;
+
+  // Dynamic Seat POV follow: if already in Seat POV and user selects a different table (e.g. in 2D),
+  // smoothly glide the 3D guest camera straight into that newly selected table's seat.
+  useEffect(() => {
+    if (!seatPovTableId) return;
+    if (selectedItems.length === 1 && selectedItems[0].kind === 'table') {
+      const nextId = selectedItems[0].id;
+      if (nextId !== seatPovTableId && venue.tables.some((t) => t.id === nextId)) {
+        enterSeatPov(nextId, null);
+      }
+    }
+  }, [seatPovTableId, selectedItems, venue.tables, enterSeatPov]);
+
   // Track WASD / Arrow Keys, Space (temporary pan), and Alt (temporary rotate)
   useEffect(() => {
     const isFormTarget = (el: EventTarget | null) => {
@@ -360,6 +553,39 @@ export const Venue3DCanvas: React.FC = () => {
       if (e.code === 'Space') {
         setSpacePressed(true);
         return;
+      }
+
+      const st = useVenueStore.getState();
+      if (st.seatPovTableId) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          st.exitSeatPov();
+          return;
+        }
+        if (e.key === '[' || e.code === 'ArrowLeft') {
+          e.preventDefault();
+          if (activeSeatPovPose) {
+            st.setSeatPovChairIndex(
+              (activeSeatPovPose.seatIndex - 1 + activeSeatPovPose.totalSeats) %
+                activeSeatPovPose.totalSeats
+            );
+          }
+          return;
+        }
+        if (e.key === ']' || e.code === 'ArrowRight') {
+          e.preventDefault();
+          if (activeSeatPovPose) {
+            st.setSeatPovChairIndex(
+              (activeSeatPovPose.seatIndex + 1) % activeSeatPovPose.totalSeats
+            );
+          }
+          return;
+        }
+        if (e.key.toLowerCase() === 'r') {
+          e.preventDefault();
+          st.recenterSeatPov();
+          return;
+        }
       }
 
       if (e.altKey) return;
@@ -400,7 +626,7 @@ export const Venue3DCanvas: React.FC = () => {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, []);
+  }, [activeSeatPovPose]);
 
   const handleRigReady = useCallback((api: { resetView: () => void }) => {
     cameraApiRef.current = api;
@@ -453,38 +679,83 @@ export const Venue3DCanvas: React.FC = () => {
     else store.addFixture(curTool, cx, cy);
   }, []);
 
-  // Effective Left-Drag mode: Move defaults to Pan, Rotate orbits; Alt+Left temporarily rotates; Space+Left temporarily pans
-  const effectiveMove = spacePressed ? true : altPressed ? false : dragMode === 'move';
+  const isSeatPov = Boolean(activeSeatPovTable && activeSeatPovPose);
 
-  const mouseButtonsConfig = useMemo(
+  const sortedTables = useMemo(
     () =>
-      effectiveMove
-        ? {
-            LEFT: THREE.MOUSE.PAN,
-            MIDDLE: THREE.MOUSE.PAN,
-            RIGHT: THREE.MOUSE.ROTATE,
-          }
-        : {
-            LEFT: THREE.MOUSE.ROTATE,
-            MIDDLE: THREE.MOUSE.PAN,
-            RIGHT: THREE.MOUSE.PAN,
-          },
-    [effectiveMove]
+      [...venue.tables].sort((a, b) =>
+        a.label.localeCompare(b.label, undefined, { numeric: true })
+      ),
+    [venue.tables]
   );
 
-  const touchesConfig = useMemo(
-    () =>
-      effectiveMove
-        ? {
-            ONE: THREE.TOUCH.PAN,
-            TWO: THREE.TOUCH.DOLLY_ROTATE,
-          }
-        : {
-            ONE: THREE.TOUCH.ROTATE,
-            TWO: THREE.TOUCH.DOLLY_PAN,
-          },
-    [effectiveMove]
+  const handleToggleSeatPov = useCallback(() => {
+    if (isSeatPov) {
+      exitSeatPov();
+      return;
+    }
+    const selTable = selectedItems.find((i) => i.kind === 'table');
+    const targetId = selTable?.id ?? sortedTables[0]?.id;
+    if (targetId) enterSeatPov(targetId, null);
+  }, [isSeatPov, exitSeatPov, selectedItems, sortedTables, enterSeatPov]);
+
+  const handleStepTable = useCallback(
+    (delta: -1 | 1) => {
+      if (!activeSeatPovTable || sortedTables.length === 0) return;
+      const idx = sortedTables.findIndex((t) => t.id === activeSeatPovTable.id);
+      const nextIdx = (idx + delta + sortedTables.length) % sortedTables.length;
+      enterSeatPov(sortedTables[nextIdx].id, null);
+    },
+    [activeSeatPovTable, sortedTables, enterSeatPov]
   );
+
+  // Effective Left-Drag mode: in Seat POV, left-drag always swivels guest gaze smoothly in place
+  const effectiveMove = isSeatPov
+    ? false
+    : spacePressed
+      ? true
+      : altPressed
+        ? false
+        : dragMode === 'move';
+
+  const mouseButtonsConfig = useMemo(() => {
+    if (isSeatPov) {
+      return {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.ROTATE,
+        RIGHT: THREE.MOUSE.ROTATE,
+      };
+    }
+    return effectiveMove
+      ? {
+          LEFT: THREE.MOUSE.PAN,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.ROTATE,
+        }
+      : {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.PAN,
+        };
+  }, [effectiveMove, isSeatPov]);
+
+  const touchesConfig = useMemo(() => {
+    if (isSeatPov) {
+      return {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.ROTATE,
+      };
+    }
+    return effectiveMove
+      ? {
+          ONE: THREE.TOUCH.PAN,
+          TWO: THREE.TOUCH.DOLLY_ROTATE,
+        }
+      : {
+          ONE: THREE.TOUCH.ROTATE,
+          TWO: THREE.TOUCH.DOLLY_PAN,
+        };
+  }, [effectiveMove, isSeatPov]);
 
   return (
     <div
@@ -493,13 +764,13 @@ export const Venue3DCanvas: React.FC = () => {
       onPointerDown={() => setActiveCanvasPane('3d')}
       onContextMenu={(e) => e.preventDefault()}
       className={`relative w-full h-full bg-gradient-to-b from-slate-900 via-slate-800 to-amber-950/30 overflow-hidden ${
-        effectiveMove ? 'cursor-grab active:cursor-grabbing' : ''
+        effectiveMove ? 'cursor-grab active:cursor-grabbing' : isSeatPov ? 'cursor-move' : ''
       }`}
     >
       <Canvas
         shadows
         dpr={[1, 1.5]}
-        camera={{ position: DEFAULT_CAM_POS, fov: 44, near: 0.2, far: 180 }}
+        camera={{ position: DEFAULT_CAM_POS, fov: OVERVIEW_FOV, near: 0.12, far: 180 }}
         onPointerMissed={() => clearSelection()}
       >
         <color attach="background" args={['#1c1b22']} />
@@ -625,19 +896,25 @@ export const Venue3DCanvas: React.FC = () => {
           screenSpacePanning={false}
           enableDamping
           dampingFactor={0.08}
-          enableZoom
-          zoomToCursor
+          enablePan={!isSeatPov}
+          enableZoom={!isSeatPov}
+          zoomToCursor={!isSeatPov}
+          rotateSpeed={isSeatPov ? -0.48 : 1}
           mouseButtons={mouseButtonsConfig}
           touches={touchesConfig}
-          maxPolarAngle={Math.PI / 2 - 0.05}
-          minDistance={4}
-          maxDistance={68}
+          minPolarAngle={isSeatPov ? Math.PI * 0.22 : 0}
+          maxPolarAngle={isSeatPov ? Math.PI * 0.72 : Math.PI / 2 - 0.05}
+          minDistance={isSeatPov ? 0.2 : 4}
+          maxDistance={isSeatPov ? 0.8 : 68}
         />
 
         <CameraRig3D
           controlsRef={controlsRef}
           keysRef={keysRef}
           shiftRef={shiftRef}
+          seatPovPose={activeSeatPovPose}
+          seatPovTableId={seatPovTableId}
+          seatPovRecenterNonce={seatPovRecenterNonce}
           onReady={handleRigReady}
         />
 
@@ -665,36 +942,153 @@ export const Venue3DCanvas: React.FC = () => {
         )}
       </div>
 
-      {/* Bottom-Left Move | Rotate Toggle & Reset View */}
-      <div className="absolute bottom-3 left-3 flex items-center gap-1.5 flex-wrap z-10">
-        <div className="inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
+      {/* Top-Center Active Seat POV HUD */}
+      {isSeatPov && activeSeatPovTable && activeSeatPovPose && (
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-1.5 rounded-xl bg-slate-950/90 backdrop-blur-xl border border-amber-400/40 px-3 py-1.5 text-[11px] text-slate-100 shadow-2xl max-w-[95%]">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+            <Eye className="w-3.5 h-3.5" />
+            <span>
+              {activeSeatPovTable.label} · Seat {activeSeatPovPose.seatIndex + 1}/
+              {activeSeatPovPose.totalSeats}
+            </span>
+          </span>
+
+          {activeSeatPovMetrics && (
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold tabular-nums border ${
+                activeSeatPovMetrics.mandapVisibility >= 0.45
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+              }`}
+            >
+              Mandap {Math.round(activeSeatPovMetrics.mandapVisibility * 100)}%
+              {activeSeatPovMetrics.mandapVisibility < 0.45 ? ' (Occluded)' : ' Clear'} ·{' '}
+              {activeSeatPovMetrics.perceivedTempC.toFixed(1)}°C
+            </span>
+          )}
+
+          <div className="flex items-center gap-1 pl-1 border-l border-white/10">
+            <button
+              type="button"
+              onClick={() =>
+                setSeatPovChairIndex(
+                  (activeSeatPovPose.seatIndex - 1 + activeSeatPovPose.totalSeats) %
+                    activeSeatPovPose.totalSeats
+                )
+              }
+              title="Previous seat around this table ([)"
+              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[10px] text-slate-400 px-0.5">Seat</span>
+            <button
+              type="button"
+              onClick={() =>
+                setSeatPovChairIndex(
+                  (activeSeatPovPose.seatIndex + 1) % activeSeatPovPose.totalSeats
+                )
+              }
+              title="Next seat around this table (])"
+              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 pl-1 border-l border-white/10">
+            <button
+              type="button"
+              onClick={() => handleStepTable(-1)}
+              title="Jump to previous table"
+              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[10px] text-slate-400 px-0.5">Table</span>
+            <button
+              type="button"
+              onClick={() => handleStepTable(1)}
+              title="Jump to next table"
+              className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setDragMode('move')}
-            title="Left-Drag glides forward/back/left/right across the floor; Right-Drag rotates"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-              dragMode === 'move'
-                ? 'bg-amber-400 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
+            onClick={recenterSeatPov}
+            title="Re-center gaze directly at the Shaadi Mandap (R)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-amber-400/20 text-amber-200 font-medium cursor-pointer"
           >
-            <Hand className="w-3 h-3" />
-            Move
+            <Crosshair className="w-3 h-3" />
+            <span>Mandap</span>
           </button>
+
           <button
             type="button"
-            onClick={() => setDragMode('rotate')}
-            title="Left-Drag rotates camera; Right-Drag pans across the floor"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-              dragMode === 'rotate'
-                ? 'bg-amber-400 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
+            onClick={exitSeatPov}
+            title="Exit First-Person Seat POV (Esc)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 font-semibold cursor-pointer"
           >
-            <Compass className="w-3 h-3" />
-            Rotate
+            <LogOut className="w-3 h-3" />
+            <span>Exit POV</span>
           </button>
         </div>
+      )}
+
+      {/* Bottom-Left Move | Rotate Toggle, Seat POV & Reset View */}
+      <div className="absolute bottom-3 left-3 flex items-center gap-1.5 flex-wrap z-10">
+        {!isSeatPov && (
+          <div className="inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setDragMode('move')}
+              title="Left-Drag glides forward/back/left/right across the floor; Right-Drag rotates"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                dragMode === 'move'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Hand className="w-3 h-3" />
+              Move
+            </button>
+            <button
+              type="button"
+              onClick={() => setDragMode('rotate')}
+              title="Left-Drag rotates camera; Right-Drag pans across the floor"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                dragMode === 'rotate'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Compass className="w-3 h-3" />
+              Rotate
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleToggleSeatPov}
+          disabled={venue.tables.length === 0}
+          title={
+            isSeatPov
+              ? 'Return from Seat POV to overhead camera (Esc)'
+              : 'Sit at selected table at guest eye-level (y = 1.25m) facing the Mandap'
+          }
+          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg backdrop-blur border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+            isSeatPov
+              ? 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300'
+              : 'bg-slate-900/85 text-amber-300 border-amber-400/35 hover:bg-amber-400/15'
+          }`}
+        >
+          <Eye className="w-3 h-3" />
+          {isSeatPov ? 'Exit Seat POV' : 'Seat POV'}
+        </button>
 
         <button
           type="button"
@@ -709,9 +1103,11 @@ export const Venue3DCanvas: React.FC = () => {
 
       {/* Bottom-Right Controls Hint */}
       <div className="hidden xl:block absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/75 backdrop-blur border border-white/10 text-[10px] text-slate-300 pointer-events-none">
-        {dragMode === 'move'
-          ? 'Drag to Move • Right/Alt+Drag to Rotate • Scroll to Zoom • WASD'
-          : 'Drag to Rotate • Right/Space+Drag to Move • Scroll to Zoom • WASD'}
+        {isSeatPov
+          ? 'Drag to Look Around • [ / ] Switch Seat • R Center Mandap • Esc Exit POV'
+          : dragMode === 'move'
+            ? 'Drag to Move • Right/Alt+Drag to Rotate • Scroll to Zoom • WASD'
+            : 'Drag to Rotate • Right/Space+Drag to Move • Scroll to Zoom • WASD'}
       </div>
     </div>
   );
