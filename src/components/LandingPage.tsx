@@ -178,7 +178,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
       {/* Full-Bleed Unobstructed Cinematic Hero */}
       <section
         id="hero-arena"
-        className="relative min-h-[600px] overflow-hidden bg-slate-950 lg:min-h-[640px]"
+        className="relative min-h-[540px] overflow-hidden bg-slate-950 lg:min-h-[580px]"
       >
         {/* Crisp Full-Bleed Winter Shaadi Photography with Slow 20s Ken Burns Zoom */}
         <div
@@ -197,7 +197,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent"
         />
 
-        <div className="relative z-10 mx-auto max-w-7xl px-6 pt-16 pb-24 lg:pt-24 lg:pb-28">
+        <div className="relative z-10 mx-auto max-w-7xl px-6 pt-6 pb-14 lg:pt-8 lg:pb-16">
           <div className="max-w-2xl space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/65 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-xl">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
