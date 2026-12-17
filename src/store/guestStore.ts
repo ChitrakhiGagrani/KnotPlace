@@ -13,6 +13,7 @@ import {
 } from '../types/guests';
 import { Table, VenueLayout } from '../types/venue';
 import { ThermalConfig } from '../engine/thermalField';
+import { sanitizeGuestBackup } from '../engine/exportUtils';
 import { generateDemo400Guests } from '../data/demoGuests';
 import { useVenueStore } from './venueStore';
 
@@ -68,6 +69,14 @@ interface GuestStoreState {
   dismissSolverSummary: () => void;
   dismissRepairDiff: () => void;
   resetForPresetSwitch: () => void;
+  importGuestState: (payload: {
+    guests: Guest[];
+    groups: GuestGroup[];
+    assignments?: Record<string, string[]>;
+    unassignedGuestIds?: string[];
+    tables?: Table[];
+    weights?: Partial<SolverWeights>;
+  }) => void;
   syncAssignmentsWithTables: (tables: Table[]) => void;
   seatGuestsAtTable: (guestIds: string[], tableId: string) => void;
   importRsvpBatch: (
@@ -165,6 +174,30 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
       lastRepairDiff: null,
       previousRepairSnapshot: null,
     })),
+  importGuestState: (payload) => {
+    const tables = payload.tables ?? useVenueStore.getState().venue.tables;
+    const sanitized = sanitizeGuestBackup({
+      guests: payload.guests,
+      groups: payload.groups,
+      assignments: payload.assignments,
+      unassignedGuestIds: payload.unassignedGuestIds,
+      tables,
+    });
+    set((s) => ({
+      guests: sanitized.guests,
+      groups: sanitized.groups,
+      assignments: sanitized.assignments,
+      unassignedGuestIds: sanitized.unassignedGuestIds,
+      weights: payload.weights ? { ...DEFAULT_SOLVER_WEIGHTS, ...payload.weights } : s.weights,
+      isSolving: false,
+      lastResult: null,
+      lastSolvedSignature: null,
+      showSolverSummary: false,
+      lastRepairDiff: null,
+      previousRepairSnapshot: null,
+      highlightOverflowGroupId: null,
+    }));
+  },
   syncAssignmentsWithTables: (tables) =>
     set((s) => {
       if (s.guests.length === 0 && Object.keys(s.assignments).length === 0) return s;
@@ -367,7 +400,8 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
 
   addGroupWithGuests: ({ name, side, size, tags, separateFromGroupIds = [] }) => {
     const count = Math.max(1, Math.min(12, Math.round(size)));
-    const groupId = `grp-custom-${Date.now().toString(36)}`;
+    const uid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const groupId = `grp-custom-${uid}`;
     const cleanTags: GuestTag[] = tags.length > 0 ? tags : ['regular'];
 
     const newGroup: GuestGroup = {
@@ -381,7 +415,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
 
     const baseName = newGroup.name.split(' ')[0];
     const newGuests: Guest[] = Array.from({ length: count }).map((_, i) => ({
-      id: `gst-custom-${Date.now().toString(36)}-${i + 1}`,
+      id: `gst-custom-${uid}-${i + 1}`,
       name: `${baseName} Member ${i + 1}`,
       familyGroupId: groupId,
       tags: [...cleanTags],

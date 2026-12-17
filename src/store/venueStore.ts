@@ -181,6 +181,14 @@ interface VenueStoreState {
   redo: () => void;
 
   loadPreset: (presetId: string) => void;
+  importVenue: (
+    layout: VenueLayout,
+    options?: {
+      thermalConfig?: Partial<{ windMultiplier: number; outsideTempC: number }>;
+      preserveThermal?: boolean;
+      recordHistory?: boolean;
+    }
+  ) => void;
   importLayout: (layout: VenueLayout) => void;
   clearItems: () => void;
   updateHall: (patch: Partial<Hall>) => void;
@@ -400,13 +408,38 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
     }));
   },
 
-  importLayout: (layout) => {
-    get().commitHistory();
-    set({
-      venue: cloneLayout(layout),
-      selectedItems: [],
-      activeTool: 'select',
+  importVenue: (layout, options) => {
+    const recordHistory = options?.recordHistory !== false;
+    if (recordHistory) {
+      get().commitHistory();
+    }
+    set((s) => {
+      const nextThermal = options?.preserveThermal
+        ? s.thermalConfig
+        : {
+            windMultiplier:
+              typeof options?.thermalConfig?.windMultiplier === 'number' &&
+              Number.isFinite(options.thermalConfig.windMultiplier)
+                ? options.thermalConfig.windMultiplier
+                : 1.0,
+            outsideTempC:
+              typeof options?.thermalConfig?.outsideTempC === 'number' &&
+              Number.isFinite(options.thermalConfig.outsideTempC)
+                ? options.thermalConfig.outsideTempC
+                : 7.0,
+          };
+      return {
+        venue: cloneLayout(layout),
+        thermalConfig: nextThermal,
+        selectedItems: [],
+        activeTool: 'select',
+        ...(recordHistory ? {} : { past: [], future: [] }),
+      };
     });
+  },
+
+  importLayout: (layout) => {
+    get().importVenue(layout);
   },
 
   clearItems: () => {

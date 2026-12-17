@@ -31,16 +31,19 @@ import { lintSeatingLayout } from '../engine/conflictLinter';
 import {
   exportSeatingDirectoryCsv,
   exportVenueAndSeatingJson,
+  parseVenueBackupJson,
   printBanquetChart,
 } from '../engine/exportUtils';
 import { GuestSearchBar } from './GuestSearchBar';
 import { VENUE_PRESETS } from '../data/presets';
-import { VenueLayout, ViewMode } from '../types/venue';
+import { ViewMode } from '../types/venue';
 
 export const TopBar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importModeRef = useRef<'full' | 'layout'>('full');
   const topBarRef = useRef<HTMLElement>(null);
   const [venueMenuOpen, setVenueMenuOpen] = useState(false);
+  const [importSubOpen, setImportSubOpen] = useState(false);
   const [exportSubOpen, setExportSubOpen] = useState(false);
   const [chaosOpen, setChaosOpen] = useState(false);
 
@@ -50,7 +53,7 @@ export const TopBar: React.FC = () => {
 
   const setViewMode = useVenueStore((s) => s.setViewMode);
   const loadPreset = useVenueStore((s) => s.loadPreset);
-  const importLayout = useVenueStore((s) => s.importLayout);
+  const importVenue = useVenueStore((s) => s.importVenue);
   const clearItems = useVenueStore((s) => s.clearItems);
   const updateFixture = useVenueStore((s) => s.updateFixture);
   const deleteTable = useVenueStore((s) => s.deleteTable);
@@ -70,6 +73,8 @@ export const TopBar: React.FC = () => {
   const setConflictDrawerOpen = useGuestStore((s) => s.setConflictDrawerOpen);
   const setQuickRsvpOpen = useGuestStore((s) => s.setQuickRsvpOpen);
   const dismissSolverSummary = useGuestStore((s) => s.dismissSolverSummary);
+  const importGuestState = useGuestStore((s) => s.importGuestState);
+  const resetForPresetSwitch = useGuestStore((s) => s.resetForPresetSwitch);
   const runAutoSeat = useGuestStore((s) => s.runAutoSeat);
   const runSurgicalRepair = useGuestStore((s) => s.runSurgicalRepair);
 
@@ -212,36 +217,45 @@ export const TopBar: React.FC = () => {
   const handleImportChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const mode = importModeRef.current;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result)) as VenueLayout;
-        if (
-          parsed &&
-          parsed.hall &&
-          Array.isArray(parsed.tables) &&
-          Array.isArray(parsed.fixtures)
-        ) {
-          importLayout({
-            version: 1,
-            name: parsed.name || 'Imported Venue',
-            hall: {
-              width: Number(parsed.hall.width) || 30,
-              length: Number(parsed.hall.length) || 24,
-              shape: parsed.hall.shape === 'l-shaped' ? 'l-shaped' : 'rect',
-              cutoutWidth: Number(parsed.hall.cutoutWidth) || 0,
-              cutoutLength: Number(parsed.hall.cutoutLength) || 0,
-              ceilingHeight: Number(parsed.hall.ceilingHeight) || 4.8,
-              venueType: parsed.hall.venueType || 'banquet',
-            },
-            fixtures: parsed.fixtures,
-            tables: parsed.tables,
+      const parsed = parseVenueBackupJson(String(reader.result));
+      if (!parsed) {
+        showToast('Invalid JSON file: missing hall, tables, or fixtures.', 'warning');
+        return;
+      }
+
+      if (mode === 'full') {
+        importVenue(parsed.venue, { thermalConfig: parsed.thermalConfig });
+        if (parsed.hasGuestData) {
+          importGuestState({
+            guests: parsed.guests,
+            groups: parsed.groups,
+            assignments: parsed.assignments,
+            unassignedGuestIds: parsed.unassignedGuestIds,
+            tables: parsed.venue.tables,
           });
+          showToast(
+            `Restored backup: ${parsed.venue.tables.length} tables & ${parsed.guests.length} guests.`,
+            'info'
+          );
         } else {
-          alert('Invalid venue layout JSON: missing hall, tables, or fixtures.');
+          resetForPresetSwitch();
+          showToast(
+            'Imported floor plan (no guest backup in JSON — current guests moved to Overflow).',
+            'info'
+          );
         }
-      } catch {
-        alert('Could not parse JSON file.');
+      } else {
+        importVenue(parsed.venue, { preserveThermal: true });
+        resetForPresetSwitch();
+        showToast(
+          guests.length > 0
+            ? `Imported floor plan (${parsed.venue.tables.length} tables) — ${guests.length} guests moved to Overflow.`
+            : `Imported floor plan (${parsed.venue.tables.length} tables).`,
+          'info'
+        );
       }
     };
     reader.readAsText(file);
@@ -327,17 +341,52 @@ export const TopBar: React.FC = () => {
 
               <div className="my-1.5 border-t border-white/[0.08]" />
 
-              <button
-                type="button"
-                onClick={() => {
-                  setVenueMenuOpen(false);
-                  fileInputRef.current?.click();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center gap-2 text-zinc-200 cursor-pointer"
+              <div
+                className="relative"
+                onMouseEnter={() => setImportSubOpen(true)}
+                onMouseLeave={() => setImportSubOpen(false)}
               >
-                <Upload className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Import Layout (.json)</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setImportSubOpen((v) => !v)}
+                  className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Upload className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Import</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                </button>
+
+                {importSubOpen && (
+                  <div className="pl-3 pr-1.5 pb-1 space-y-0.5 bg-white/[0.02] border-y border-white/[0.05]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        importModeRef.current = 'full';
+                        setVenueMenuOpen(false);
+                        fileInputRef.current?.click();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-white/[0.07] flex items-center gap-2 text-zinc-300 cursor-pointer"
+                    >
+                      <FileJson className="w-3.5 h-3.5 text-[#E5B869]" />
+                      <span>Import Full Backup (.json)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        importModeRef.current = 'layout';
+                        setVenueMenuOpen(false);
+                        fileInputRef.current?.click();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-white/[0.07] flex items-center gap-2 text-zinc-300 cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Import Floor Plan Only (.json)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <div
                 className="relative"

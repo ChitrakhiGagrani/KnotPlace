@@ -4,6 +4,10 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import './index.css';
 import App from './App';
 import { LandingPage } from './landing/LandingPage';
+import { hydrateWorkspaceFromStorage, initWorkspacePersistence } from './store/persistence';
+
+hydrateWorkspaceFromStorage();
+initWorkspacePersistence();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
