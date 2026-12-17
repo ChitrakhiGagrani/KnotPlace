@@ -41,6 +41,7 @@ interface Arena2DEditorProps {
   toolMode: EditorToolMode;
   layers: ArenaLayerFlags;
   compact?: boolean;
+  theme?: 'dark' | 'light';
   onSelect: (entity: SelectedEntity) => void;
   onLiveVenueUpdate: (nextVenue: VenueState) => void;
   onCommitVenueUpdate: (nextVenue: VenueState, reason: string) => void;
@@ -64,6 +65,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
   toolMode,
   layers,
   compact = false,
+  theme = 'dark',
   onSelect,
   onLiveVenueUpdate,
   onCommitVenueUpdate,
@@ -174,8 +176,10 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
+    const isLight = theme === 'light';
+
     // Outer drafting background
-    ctx.fillStyle = '#0B101B';
+    ctx.fillStyle = isLight ? '#F1F5F9' : '#0B101B';
     ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
 
     const { scale, originX, originY, drawW, drawH } = transform;
@@ -185,7 +189,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
     });
 
     // Room floor base
-    ctx.fillStyle = '#131A2A';
+    ctx.fillStyle = isLight ? '#FFFFFF' : '#131A2A';
     ctx.fillRect(originX, originY, drawW, drawH);
 
     // 1. Thermal Heatmap layer (smoothly upscaled)
@@ -193,13 +197,13 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = isLight ? 0.56 : 0.72;
       ctx.drawImage(offscreenRef.current, originX, originY, drawW, drawH);
       ctx.restore();
     }
 
     // Subtle 2m architectural floor grid
-    ctx.strokeStyle = 'rgba(245, 239, 230, 0.06)';
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(245, 239, 230, 0.06)';
     ctx.lineWidth = 1;
     for (let mx = 2; mx < venue.room.widthM; mx += 2) {
       const x = originX + mx * scale;
@@ -231,13 +235,13 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
           const isAffected = affectedSet.has(pid);
 
           if (isAffected) {
-            ctx.fillStyle = 'rgba(232, 155, 45, 0.11)';
+            ctx.fillStyle = isLight ? 'rgba(217, 119, 6, 0.16)' : 'rgba(232, 155, 45, 0.11)';
             ctx.fillRect(x0 + 1, y0 + 1, pw - 2, ph - 2);
-            ctx.strokeStyle = 'rgba(232, 155, 45, 0.75)';
+            ctx.strokeStyle = isLight ? 'rgba(217, 119, 6, 0.85)' : 'rgba(232, 155, 45, 0.75)';
             ctx.lineWidth = 1.6;
             ctx.setLineDash([5, 4]);
           } else {
-            ctx.strokeStyle = 'rgba(245, 239, 230, 0.18)';
+            ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.18)' : 'rgba(245, 239, 230, 0.18)';
             ctx.lineWidth = 1;
             ctx.setLineDash([3, 5]);
           }
@@ -245,7 +249,13 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
           ctx.setLineDash([]);
 
           ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
-          ctx.fillStyle = isAffected ? '#F7B955' : 'rgba(245, 239, 230, 0.42)';
+          ctx.fillStyle = isAffected
+            ? isLight
+              ? '#B45309'
+              : '#F7B955'
+            : isLight
+              ? 'rgba(15, 23, 42, 0.52)'
+              : 'rgba(245, 239, 230, 0.42)';
           ctx.fillText(isAffected ? `${label} · Dirty` : label, x0 + 6, y0 + 14);
         }
       }
@@ -394,7 +404,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
       ctx.fill();
 
       ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-      ctx.fillStyle = '#FFF3D6';
+      ctx.fillStyle = isLight ? '#78350F' : '#FFF3D6';
       ctx.textAlign = 'center';
       ctx.fillText('Shaadi Mandap', center.px, center.py + 4);
       ctx.textAlign = 'left';
@@ -487,7 +497,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
         ctx.beginPath();
         ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
         if (!guest) {
-          ctx.fillStyle = 'rgba(245, 239, 230, 0.15)';
+          ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(245, 239, 230, 0.15)';
           ctx.fill();
         } else {
           if (guest.mobility === 'wheelchair') {
@@ -552,7 +562,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
       ctx.fillStyle = h.active ? '#E89B2D' : '#3A445C';
       ctx.fill();
       ctx.lineWidth = isSelected ? 2.5 : 1.5;
-      ctx.strokeStyle = isSelected ? '#FFFFFF' : '#FFF3D6';
+      ctx.strokeStyle = isSelected ? '#FFFFFF' : isLight ? '#78350F' : '#FFF3D6';
       ctx.stroke();
 
       // Inner flame icon dot
@@ -571,7 +581,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
     }
 
     // 9. Room Walls
-    ctx.strokeStyle = '#3C496B';
+    ctx.strokeStyle = isLight ? '#1E293B' : '#3C496B';
     ctx.lineWidth = 3;
     ctx.strokeRect(originX, originY, drawW, drawH);
 
@@ -671,6 +681,7 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
     layers,
     selected,
     tableMetrics,
+    theme,
     transform,
     venue,
   ]);
@@ -866,7 +877,9 @@ export const Arena2DEditor: React.FC<Arena2DEditorProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden bg-[#0B101B] select-none"
+      className={`relative h-full w-full overflow-hidden select-none ${
+        theme === 'light' ? 'bg-[#F1F5F9]' : 'bg-[#0B101B]'
+      }`}
     >
       <canvas
         ref={canvasRef}
