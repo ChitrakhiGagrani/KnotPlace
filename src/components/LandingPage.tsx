@@ -134,32 +134,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
   };
 
   return (
-    <div className="min-h-screen bg-white text-[#111827]">
-      {/* Crisp Frosted Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/82 backdrop-blur-lg">
+    <div className="min-h-screen bg-slate-950 text-[#111827]">
+      {/* Seamless Dark Frosted-Glass Top Navigation */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/60 text-white backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm">
               <Flame className="h-4.5 w-4.5" />
             </div>
             <div>
-              <div className="font-display text-lg font-semibold tracking-tight text-slate-900">
+              <div className="font-display text-lg font-semibold tracking-tight text-white">
                 KnotPlace
               </div>
-              <div className="text-[11px] font-medium text-slate-500">
+              <div className="text-[11px] font-medium text-slate-300">
                 Shaadi Seating Solver
               </div>
             </div>
           </div>
 
-          <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
-            <a href="#hero-arena" className="transition-colors hover:text-slate-950">
+          <nav className="hidden items-center gap-7 text-sm font-medium text-slate-200 md:flex">
+            <a href="#live-simulator" className="transition-colors hover:text-white">
               Live Simulator
             </a>
-            <a href="#constraints" className="transition-colors hover:text-slate-950">
+            <a href="#constraints" className="transition-colors hover:text-white">
               Constraint Engine
             </a>
-            <a href="#venues" className="transition-colors hover:text-slate-950">
+            <a href="#venues" className="transition-colors hover:text-white">
               Venue Presets
             </a>
           </nav>
@@ -167,7 +167,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
           <button
             type="button"
             onClick={() => onLaunchStudio('shamiana')}
-            className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all hover:bg-slate-800 hover:shadow"
+            className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-5 py-2 text-sm font-semibold text-slate-950 shadow-sm transition-all hover:bg-amber-400 hover:shadow"
           >
             Open 2D &amp; 3D Studio
             <ArrowUpRight className="h-4 w-4" />
@@ -175,37 +175,40 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
         </div>
       </header>
 
-      {/* Cinematic Dark-Themed Winter Shaadi Hero with Blurred Ken Burns Backdrop & Glassmorphism */}
+      {/* Full-Bleed Unobstructed Cinematic Hero */}
       <section
         id="hero-arena"
-        className="relative overflow-hidden border-b border-slate-800/80 bg-slate-950"
+        className="relative min-h-[600px] overflow-hidden bg-slate-950 lg:min-h-[640px]"
       >
-        {/* Full-Bleed Background Image Layer with Subtle Blur & Continuous 20s Ken Burns Zoom */}
+        {/* Crisp Full-Bleed Winter Shaadi Photography with Slow 20s Ken Burns Zoom */}
         <div
           aria-hidden="true"
-          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center opacity-90 blur-[1px]"
+          className="animate-ken-burns pointer-events-none absolute inset-0 bg-cover bg-center opacity-100 blur-none"
           style={{ backgroundImage: "url('/images/hero-shaadi.jpg')" }}
         />
 
-        {/* Directional Contrast Overlay: crisp readability on left while letting Mandap & heaters glow */}
+        {/* Directional Left-to-Right Contrast Overlay + Seamless Bottom Fade */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/50 to-slate-950/35"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/55 to-slate-950/15"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent"
         />
 
-        <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-6 pt-12 pb-16 lg:grid-cols-12 lg:pt-16 lg:pb-20">
-          {/* Hero Foreground Copy */}
-          <div className="space-y-6 lg:col-span-5">
+        <div className="relative z-10 mx-auto max-w-7xl px-6 pt-16 pb-24 lg:pt-24 lg:pb-28">
+          <div className="max-w-2xl space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/65 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-xl">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
               Thermal physics and constraint solver for 400+ winter guests
             </div>
 
-            <h1 className="font-display text-4xl leading-[1.07] font-semibold tracking-tight text-white sm:text-5xl">
+            <h1 className="font-display text-4xl leading-[1.06] font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
               Seat 400 winter guests without freezing Grandma or seating rival uncles together.
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-slate-200">
+            <p className="max-w-xl text-base leading-relaxed text-slate-200 sm:text-lg">
               Place heaters, doors, windows, and the Shaadi Mandap inside your hall. KnotPlace
               models real winter draught plumes, clears wheelchair corridors, keeps feuding uncles
               apart, and repairs only affected floor sectors on last-minute RSVPs.
@@ -229,7 +232,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
             </div>
 
             {/* Frosted Glassmorphism Live Stat Cards */}
-            <div className="grid grid-cols-3 gap-3 pt-2">
+            <div className="grid max-w-xl grid-cols-3 gap-3 pt-3">
               <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
                 <div className="text-xs font-medium text-slate-300">Guests Seated</div>
                 <div className="mt-1 font-display text-2xl font-semibold text-white tabular-nums">
@@ -250,104 +253,132 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchStudio }) => {
               </div>
             </div>
           </div>
+        </div>
+      </section>
 
-          {/* Hero Right: Frosted Glassmorphism Interactive Thermal Arena Container */}
-          <div className="lg:col-span-7">
-            <div className="overflow-hidden rounded-2xl border border-white/15 bg-slate-900/65 shadow-2xl backdrop-blur-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950/50 px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                  <span className="font-semibold text-white">
-                    Interactive Thermal Arena — Drag any heater or table
-                  </span>
-                </div>
-                <span className="font-medium text-slate-300 tabular-nums">
+      {/* Dedicated Section 2: Full-Width Live Interactive Sandbox */}
+      <section id="live-simulator" className="border-b border-slate-800 bg-slate-950 py-16">
+        <div className="mx-auto max-w-6xl px-6">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900 px-3 py-1 text-xs font-semibold text-amber-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                Live Interactive Sandbox
+              </div>
+              <h2 className="font-display text-3xl font-semibold text-white">
+                Drag heaters, open gates, and stress-test 400 seats live
+              </h2>
+              <p className="text-sm leading-relaxed text-slate-300">
+                Move any heater or banquet table directly on the canvas, or trigger a winter gale,
+                heater failure, or late family RSVP below to inspect real-time partition repair.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onLaunchStudio('shamiana')}
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-800/80 px-4 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700"
+            >
+              Open Full 2D + 3D Studio
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-white/15 bg-slate-900/65 shadow-2xl backdrop-blur-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 bg-slate-900/90 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                <span className="font-semibold text-slate-100">
+                  Interactive Thermal Arena — Drag any heater or table
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 font-medium text-slate-200 tabular-nums">
+                <span>
                   Dirty sectors:{' '}
                   <strong className="text-amber-300">
                     {heroSim.report.affectedPartitionIds.length}/{heroSim.report.totalPartitions}
                   </strong>
-                  {' · '}
+                </span>
+                <span>
                   Untouched: <strong className="text-emerald-300">{heroSim.report.guestsUntouched}</strong>
                 </span>
               </div>
+            </div>
 
-              <div className="h-[360px] w-full">
-                <Arena2DEditor
-                  venue={heroSim.venue}
-                  guests={heroSim.guests}
-                  field={heroSim.field}
-                  tableMetrics={heroSim.evaluation.tableMetrics}
-                  selected={null}
-                  affectedPartitionIds={heroSim.report.affectedPartitionIds}
-                  toolMode="select"
-                  layers={heroLayers}
-                  compact
-                  theme="dark"
-                  onSelect={() => {}}
-                  onLiveVenueUpdate={(nextVenue) => {
-                    const field = computeHeatmapField(nextVenue);
-                    setHeroSim((prev) => ({ ...prev, venue: nextVenue, field }));
-                  }}
-                  onCommitVenueUpdate={(nextVenue, reason) => {
-                    const field = computeHeatmapField(nextVenue);
-                    const solved = solveSeating({
-                      venue: nextVenue,
-                      guests: heroSim.guests,
-                      field,
-                      mode: 'incremental',
-                      prevSnapshots: heroSim.snapshots,
-                      triggerReason: reason,
-                    });
-                    setHeroSim((prev) => ({
-                      ...prev,
-                      venue: nextVenue,
-                      field,
-                      guests: solved.guests,
-                      snapshots: solved.snapshots,
-                      evaluation: solved.evaluation,
-                      report: solved.report,
-                    }));
-                  }}
-                  onPlaceFixture={() => {}}
-                />
-              </div>
+            <div className="h-[460px] w-full sm:h-[520px]">
+              <Arena2DEditor
+                venue={heroSim.venue}
+                guests={heroSim.guests}
+                field={heroSim.field}
+                tableMetrics={heroSim.evaluation.tableMetrics}
+                selected={null}
+                affectedPartitionIds={heroSim.report.affectedPartitionIds}
+                toolMode="select"
+                layers={heroLayers}
+                theme="dark"
+                onSelect={() => {}}
+                onLiveVenueUpdate={(nextVenue) => {
+                  const field = computeHeatmapField(nextVenue);
+                  setHeroSim((prev) => ({ ...prev, venue: nextVenue, field }));
+                }}
+                onCommitVenueUpdate={(nextVenue, reason) => {
+                  const field = computeHeatmapField(nextVenue);
+                  const solved = solveSeating({
+                    venue: nextVenue,
+                    guests: heroSim.guests,
+                    field,
+                    mode: 'incremental',
+                    prevSnapshots: heroSim.snapshots,
+                    triggerReason: reason,
+                  });
+                  setHeroSim((prev) => ({
+                    ...prev,
+                    venue: nextVenue,
+                    field,
+                    guests: solved.guests,
+                    snapshots: solved.snapshots,
+                    evaluation: solved.evaluation,
+                    report: solved.report,
+                  }));
+                }}
+                onPlaceFixture={() => {}}
+              />
+            </div>
 
-              {/* Instant Chaos Stress Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-slate-950/55 px-3.5 py-2.5 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => runHeroScenario('toggle-door')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-200 transition-colors hover:bg-sky-500/25"
-                  >
-                    <Wind className="h-3.5 w-3.5" />
-                    {heroSim.venue.doors[0].isOpen ? 'Close Baraat Gate' : 'Open Baraat Gate'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runHeroScenario('fail-heater')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
-                  >
-                    <Flame className="h-3.5 w-3.5" />
-                    {heroSim.venue.heaters[2].active ? 'Fail West Heater' : 'Restore West Heater'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runHeroScenario('add-rsvp')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    +8 Late RSVP
-                  </button>
-                </div>
+            {/* High-Contrast Instant Chaos Stress Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/15 bg-slate-900/90 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => runHeroScenario('reset')}
-                  className="rounded-full px-2.5 py-1 font-medium text-slate-300 hover:bg-white/10 hover:text-white"
+                  onClick={() => runHeroScenario('toggle-door')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-800/80 px-3.5 py-1.5 font-semibold text-slate-100 transition-colors hover:bg-slate-700"
                 >
-                  Reset
+                  <Wind className="h-3.5 w-3.5 text-sky-400" />
+                  {heroSim.venue.doors[0].isOpen ? 'Close Baraat Gate' : 'Open Baraat Gate'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runHeroScenario('fail-heater')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-800/80 px-3.5 py-1.5 font-semibold text-slate-100 transition-colors hover:bg-slate-700"
+                >
+                  <Flame className="h-3.5 w-3.5 text-amber-400" />
+                  {heroSim.venue.heaters[2].active ? 'Fail West Heater' : 'Restore West Heater'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runHeroScenario('add-rsvp')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-800/80 px-3.5 py-1.5 font-semibold text-slate-100 transition-colors hover:bg-slate-700"
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-emerald-400" />
+                  +8 Late RSVP
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => runHeroScenario('reset')}
+                className="rounded-full border border-white/15 bg-slate-800/80 px-3.5 py-1.5 font-semibold text-slate-100 transition-colors hover:bg-slate-700"
+              >
+                Reset
+              </button>
             </div>
           </div>
         </div>
