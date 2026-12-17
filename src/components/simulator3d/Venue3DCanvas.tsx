@@ -1,0 +1,718 @@
+import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { ContactShadows, Environment, Lightformer, Line, OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import { Compass, Hand, RotateCcw } from 'lucide-react';
+import { isItemSelected, useVenueStore } from '../../store/venueStore';
+import { useGuestStore } from '../../store/guestStore';
+import { evaluateVenueTables, getCachedThermalField } from '../../engine/spatialScore';
+import { lintSeatingLayout, RivalryArc } from '../../engine/conflictLinter';
+import { renderThermalCanvas } from '../../engine/thermalField';
+import { getGroupTableColor, getWarmthTableColor } from '../../utils/heatmap';
+import { getActiveCanvasPane, setActiveCanvasPane } from '../../utils/activePane';
+import { getHallPolygon } from '../../utils/geometry';
+import { ChairsInstanced3D } from './ChairsInstanced3D';
+import { Tables3D } from './Tables3D';
+import { Mandap3D } from './Mandap3D';
+import { Fixture3D } from './Fixtures3D';
+import { DraughtParticles3D } from './DraughtParticles3D';
+import { Hall } from '../../types/venue';
+
+type OrbitControlsImpl = ComponentRef<typeof OrbitControls>;
+
+const DEFAULT_CAM_POS: [number, number, number] = [0, 22, 27];
+const DEFAULT_TARGET: [number, number, number] = [0, 0, 0];
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+const RivalryArcs3D: React.FC<{
+  rivalryPairs: RivalryArc[];
+  tables: Array<{ id: string; x: number; y: number }>;
+  hallWidth: number;
+  hallLength: number;
+}> = React.memo(({ rivalryPairs, tables, hallWidth, hallLength }) => {
+  const curves = useMemo(() => {
+    if (rivalryPairs.length === 0) return [];
+    const tblMap = new Map(tables.map((t) => [t.id, t]));
+    return rivalryPairs
+      .map((arc) => {
+        const a = tblMap.get(arc.tableIdA);
+        const b = tblMap.get(arc.tableIdB);
+        if (!a || !b) return null;
+        const p0 = new THREE.Vector3(a.x - hallWidth / 2, 0.95, a.y - hallLength / 2);
+        const p2 = new THREE.Vector3(b.x - hallWidth / 2, 0.95, b.y - hallLength / 2);
+        const dist = p0.distanceTo(p2);
+        const mid = p0.clone().add(p2).multiplyScalar(0.5);
+        mid.y = Math.min(3.6, 1.5 + dist * 0.25);
+        const bezier = new THREE.QuadraticBezierCurve3(p0, mid, p2);
+        return {
+          key: `${arc.tableIdA}-${arc.tableIdB}`,
+          points: bezier.getPoints(24),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  }, [rivalryPairs, tables, hallWidth, hallLength]);
+
+  if (curves.length === 0) return null;
+  return (
+    <group>
+      {curves.map((c) => (
+        <Line key={c.key} points={c.points} color="#ef4444" lineWidth={3} dashed dashSize={0.35} gapSize={0.2} />
+      ))}
+    </group>
+  );
+});
+
+const FpsCounter: React.FC<{ onFps: (fps: number) => void }> = ({ onFps }) => {
+  const frames = useRef(0);
+  const last = useRef(performance.now());
+  useFrame(() => {
+    frames.current += 1;
+    const now = performance.now();
+    if (now - last.current >= 500) {
+      onFps(Math.round((frames.current * 1000) / (now - last.current)));
+      frames.current = 0;
+      last.current = now;
+    }
+  });
+  return null;
+};
+
+/**
+ * Handles smooth WASD / Arrow-Key horizontal floor-plane camera glide
+ * and exposes camera+controls reset helper.
+ */
+const CameraRig3D: React.FC<{
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  keysRef: React.RefObject<Set<string>>;
+  shiftRef: React.RefObject<boolean>;
+  onReady: (api: { resetView: () => void }) => void;
+}> = ({ controlsRef, keysRef, shiftRef, onReady }) => {
+  const { camera } = useThree();
+  const forwardRef = useRef(new THREE.Vector3());
+  const rightRef = useRef(new THREE.Vector3());
+
+  useEffect(() => {
+    const resetView = () => {
+      const controls = controlsRef.current;
+      camera.position.set(...DEFAULT_CAM_POS);
+      if (controls) {
+        controls.target.set(...DEFAULT_TARGET);
+        controls.update();
+      }
+    };
+
+    onReady({ resetView });
+  }, [camera, controlsRef, onReady]);
+
+  useFrame((_, delta) => {
+    const keys = keysRef.current;
+    const controls = controlsRef.current;
+    if (!keys || keys.size === 0 || !controls) return;
+    const mode = useVenueStore.getState().viewMode;
+    if (mode === 'split' && getActiveCanvasPane() !== '3d') return;
+
+    let fwdInput = 0;
+    let rightInput = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) fwdInput += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) fwdInput -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) rightInput += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) rightInput -= 1;
+
+    if (fwdInput === 0 && rightInput === 0) return;
+
+    const dt = Math.min(delta, 0.05);
+    const speed = (shiftRef.current ? 24 : 12) * dt;
+
+    const fwd = forwardRef.current;
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+    fwd.normalize();
+
+    const right = rightRef.current;
+    right.crossVectors(fwd, WORLD_UP).normalize();
+
+    const len = Math.hypot(fwdInput, rightInput);
+    const fNorm = (fwdInput / len) * speed;
+    const rNorm = (rightInput / len) * speed;
+
+    camera.position.addScaledVector(fwd, fNorm).addScaledVector(right, rNorm);
+    controls.target.addScaledVector(fwd, fNorm).addScaledVector(right, rNorm);
+    controls.update();
+  });
+
+  return null;
+};
+
+const HallArchitecture3D: React.FC<{
+  hall: Hall;
+  onFloorClick?: (worldX: number, worldZ: number, deltaPx: number) => void;
+}> = React.memo(({ hall, onFloorClick }) => {
+  const poly = useMemo(() => getHallPolygon(hall), [hall]);
+
+  const floorGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    poly.forEach((pt, idx) => {
+      const wx = pt.x - hall.width / 2;
+      const wz = pt.y - hall.length / 2;
+      if (idx === 0) shape.moveTo(wx, -wz);
+      else shape.lineTo(wx, -wz);
+    });
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }, [poly, hall.width, hall.length]);
+
+  const wallSegments = useMemo(() => {
+    const segs: Array<{
+      cx: number;
+      cz: number;
+      len: number;
+      rotY: number;
+      isFront: boolean;
+    }> = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const ax = a.x - hall.width / 2;
+      const az = a.y - hall.length / 2;
+      const bx = b.x - hall.width / 2;
+      const bz = b.y - hall.length / 2;
+      const cx = (ax + bx) / 2;
+      const cz = (az + bz) / 2;
+      const len = Math.hypot(bx - ax, bz - az);
+      const rotY = -Math.atan2(bz - az, bx - ax);
+      const isFront = Math.abs(az - hall.length / 2) < 0.1 && Math.abs(bz - hall.length / 2) < 0.1;
+      segs.push({ cx, cz, len, rotY, isFront });
+    }
+    return segs;
+  }, [poly, hall.width, hall.length]);
+
+  const wallH = hall.venueType === 'tent' ? 0.5 : hall.ceilingHeight;
+
+  return (
+    <group>
+      <mesh
+        geometry={floorGeo}
+        receiveShadow
+        position={[0, 0, 0]}
+        onClick={(e) => {
+          if (onFloorClick) {
+            e.stopPropagation();
+            onFloorClick(e.point.x, e.point.z, e.delta);
+          }
+        }}
+      >
+        <meshStandardMaterial color="#f6f3ec" roughness={0.55} metalness={0.05} />
+      </mesh>
+
+      <gridHelper
+        args={[
+          Math.max(hall.width, hall.length) + 12,
+          Math.max(hall.width, hall.length) + 12,
+          '#d6d3cb',
+          '#ebe8e0',
+        ]}
+        position={[0, 0.004, 0]}
+      />
+
+      {wallSegments.map((seg, idx) => {
+        const h = seg.isFront ? Math.min(0.65, wallH) : wallH;
+        return (
+          <group key={idx} position={[seg.cx, h / 2, seg.cz]} rotation={[0, seg.rotY, 0]}>
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[seg.len + 0.24, h, 0.24]} />
+              <meshStandardMaterial
+                color={hall.venueType === 'tent' ? '#f3ece0' : '#f1efe9'}
+                roughness={0.7}
+              />
+            </mesh>
+            <mesh position={[0, h / 2 + 0.02, 0]}>
+              <boxGeometry args={[seg.len + 0.26, 0.05, 0.27]} />
+              <meshStandardMaterial color="#c9a24b" roughness={0.35} metalness={0.65} />
+            </mesh>
+          </group>
+        );
+      })}
+
+      {hall.venueType === 'tent' &&
+        poly.map((pt, idx) => (
+          <group
+            key={`pole-${idx}`}
+            position={[pt.x - hall.width / 2, hall.ceilingHeight / 2, pt.y - hall.length / 2]}
+          >
+            <mesh castShadow>
+              <cylinderGeometry args={[0.1, 0.12, hall.ceilingHeight, 10]} />
+              <meshStandardMaterial color="#d4af37" roughness={0.3} metalness={0.75} />
+            </mesh>
+          </group>
+        ))}
+    </group>
+  );
+});
+
+export const Venue3DCanvas: React.FC = () => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+  const shiftRef = useRef(false);
+  const cameraApiRef = useRef<{ resetView: () => void } | null>(null);
+
+  const [fps, setFps] = useState(60);
+  const [dragMode, setDragMode] = useState<'move' | 'rotate'>('move');
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [altPressed, setAltPressed] = useState(false);
+
+  const venue = useVenueStore((s) => s.venue);
+  const thermalConfig = useVenueStore((s) => s.thermalConfig);
+  const activeTool = useVenueStore((s) => s.activeTool);
+  const multiPlace = useVenueStore((s) => s.multiPlace);
+  const selectedItems = useVenueStore((s) => s.selectedItems);
+  const showEffectZones = useVenueStore((s) => s.showEffectZones);
+  const clearSelection = useVenueStore((s) => s.clearSelection);
+
+  const heatmapMode = useGuestStore((s) => s.heatmapMode);
+  const assignments = useGuestStore((s) => s.assignments);
+  const unassignedGuestIds = useGuestStore((s) => s.unassignedGuestIds);
+  const guests = useGuestStore((s) => s.guests);
+  const groups = useGuestStore((s) => s.groups);
+  const spotlightTableId = useGuestStore((s) => s.spotlightTableId);
+
+  // Cached 2D PDE thermal floor texture: recomputes ONLY when hall/heaters/openings/pillars/wind change
+  const thermalField = useMemo(
+    () => (heatmapMode === 'warmth' ? getCachedThermalField(venue, thermalConfig) : null),
+    [heatmapMode, venue, thermalConfig]
+  );
+
+  const thermalTexture = useMemo(() => {
+    if (!thermalField) return null;
+    const canvas = renderThermalCanvas(thermalField);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }, [thermalField]);
+
+  useEffect(() => {
+    return () => {
+      thermalTexture?.dispose();
+    };
+  }, [thermalTexture]);
+
+  const lintReport = useMemo(
+    () =>
+      lintSeatingLayout({
+        layout: venue,
+        groups,
+        guests,
+        assignments,
+        unassignedGuestIds,
+        thermalConfig,
+      }),
+    [venue, groups, guests, assignments, unassignedGuestIds, thermalConfig]
+  );
+
+  const conflictTableIds = useMemo(
+    () => new Set(Object.keys(lintReport.tableConflictMap)),
+    [lintReport.tableConflictMap]
+  );
+
+  const heatmapColors = useMemo(() => {
+    if (heatmapMode === 'off') return undefined;
+    const map: Record<string, string> = {};
+    if (heatmapMode === 'warmth') {
+      const metrics = evaluateVenueTables(venue, thermalConfig);
+      for (const t of venue.tables) {
+        map[t.id] = getWarmthTableColor(metrics[t.id]);
+      }
+      return map;
+    }
+    const gMap = new Map(groups.map((g) => [g.id, g]));
+    const gstMap = new Map(guests.map((g) => [g.id, g]));
+    for (const t of venue.tables) {
+      map[t.id] = getGroupTableColor(assignments[t.id] || [], gstMap, gMap);
+    }
+    return map;
+  }, [heatmapMode, venue, thermalConfig, assignments, guests, groups]);
+
+  const totalChairs = venue.tables.reduce((acc, t) => acc + t.capacity, 0);
+
+  // Track WASD / Arrow Keys, Space (temporary pan), and Alt (temporary rotate)
+  useEffect(() => {
+    const isFormTarget = (el: EventTarget | null) => {
+      const node = el as HTMLElement | null;
+      return (
+        node?.tagName === 'INPUT' ||
+        node?.tagName === 'TEXTAREA' ||
+        node?.tagName === 'SELECT'
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      shiftRef.current = e.shiftKey;
+      setAltPressed(e.altKey);
+      if (isFormTarget(e.target)) return;
+      if (e.ctrlKey || e.metaKey) return;
+
+      if (e.code === 'Space') {
+        setSpacePressed(true);
+        return;
+      }
+
+      if (e.altKey) return;
+
+      if (
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        keysRef.current.add(e.code);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      shiftRef.current = e.shiftKey;
+      setAltPressed(e.altKey);
+      if (e.code === 'Space') setSpacePressed(false);
+      keysRef.current.delete(e.code);
+    };
+
+    const onBlur = () => {
+      keysRef.current.clear();
+      shiftRef.current = false;
+      setSpacePressed(false);
+      setAltPressed(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  const handleRigReady = useCallback((api: { resetView: () => void }) => {
+    cameraApiRef.current = api;
+  }, []);
+
+  const handleTableSelect = useCallback((id: string, multi: boolean) => {
+    const store = useVenueStore.getState();
+    if (multi) store.toggleSelectedItem({ kind: 'table', id });
+    else store.selectSingle({ kind: 'table', id });
+  }, []);
+
+  const handleFixtureSelect = useCallback((id: string) => {
+    useVenueStore.getState().selectSingle({ kind: 'fixture', id });
+  }, []);
+
+  const shadowBakeKey = useMemo(() => {
+    const tKey = venue.tables
+      .map(
+        (t) =>
+          `${t.id}:${t.x.toFixed(2)}:${t.y.toFixed(2)}:${t.width}:${t.height}:${t.rotation}:${t.shape}`
+      )
+      .join('|');
+    const fKey = venue.fixtures
+      .map(
+        (f) =>
+          `${f.id}:${f.x.toFixed(2)}:${f.y.toFixed(2)}:${f.width}:${f.height}:${f.rotation}`
+      )
+      .join('|');
+    return `${venue.hall.width}x${venue.hall.length}:${venue.hall.shape}:${tKey}#${fKey}`;
+  }, [venue.hall, venue.tables, venue.fixtures]);
+
+  const handleFloorClick = useCallback((worldX: number, worldZ: number, deltaPx: number) => {
+    if (deltaPx > 4) return;
+    const store = useVenueStore.getState();
+    const curTool = store.activeTool;
+    if (curTool === 'select' || curTool === 'pan') {
+      store.clearSelection();
+      return;
+    }
+    const rawX = worldX + store.venue.hall.width / 2;
+    const rawY = worldZ + store.venue.hall.length / 2;
+    const step = store.snapToGrid ? store.gridStepMeters : null;
+    const x = step ? Math.round(rawX / step) * step : rawX;
+    const y = step ? Math.round(rawY / step) * step : rawY;
+    const cx = Math.max(0.5, Math.min(store.venue.hall.width - 0.5, x));
+    const cy = Math.max(0.5, Math.min(store.venue.hall.length - 0.5, y));
+
+    if (curTool === 'table-round') store.addTable('round', cx, cy);
+    else if (curTool === 'table-rect') store.addTable('rect', cx, cy);
+    else store.addFixture(curTool, cx, cy);
+  }, []);
+
+  // Effective Left-Drag mode: Move defaults to Pan, Rotate orbits; Alt+Left temporarily rotates; Space+Left temporarily pans
+  const effectiveMove = spacePressed ? true : altPressed ? false : dragMode === 'move';
+
+  const mouseButtonsConfig = useMemo(
+    () =>
+      effectiveMove
+        ? {
+            LEFT: THREE.MOUSE.PAN,
+            MIDDLE: THREE.MOUSE.PAN,
+            RIGHT: THREE.MOUSE.ROTATE,
+          }
+        : {
+            LEFT: THREE.MOUSE.ROTATE,
+            MIDDLE: THREE.MOUSE.PAN,
+            RIGHT: THREE.MOUSE.PAN,
+          },
+    [effectiveMove]
+  );
+
+  const touchesConfig = useMemo(
+    () =>
+      effectiveMove
+        ? {
+            ONE: THREE.TOUCH.PAN,
+            TWO: THREE.TOUCH.DOLLY_ROTATE,
+          }
+        : {
+            ONE: THREE.TOUCH.ROTATE,
+            TWO: THREE.TOUCH.DOLLY_PAN,
+          },
+    [effectiveMove]
+  );
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerEnter={() => setActiveCanvasPane('3d')}
+      onPointerDown={() => setActiveCanvasPane('3d')}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative w-full h-full bg-gradient-to-b from-slate-900 via-slate-800 to-amber-950/30 overflow-hidden ${
+        effectiveMove ? 'cursor-grab active:cursor-grabbing' : ''
+      }`}
+    >
+      <Canvas
+        shadows
+        dpr={[1, 1.5]}
+        camera={{ position: DEFAULT_CAM_POS, fov: 44, near: 0.2, far: 180 }}
+        onPointerMissed={() => clearSelection()}
+      >
+        <color attach="background" args={['#1c1b22']} />
+        <fog attach="fog" args={['#1c1b22', 45, 115]} />
+
+        <Environment resolution={256}>
+          <group rotation={[-Math.PI / 3, 0, 1]}>
+            <Lightformer
+              form="circle"
+              intensity={2.4}
+              color="#ffcf87"
+              scale={14}
+              position={[0, 12, -10]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.2}
+              color="#ffe6c7"
+              scale={[20, 6, 1]}
+              position={[-12, 8, 10]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={0.9}
+              color="#a5c4e8"
+              scale={[20, 6, 1]}
+              position={[12, 6, -12]}
+            />
+          </group>
+        </Environment>
+
+        <ambientLight intensity={0.48} color="#fff3e0" />
+        <hemisphereLight args={['#ffe8c8', '#3a3530', 0.42]} />
+        <directionalLight
+          position={[18, 28, 16]}
+          intensity={1.35}
+          color="#fff1db"
+          castShadow
+          shadow-mapSize-width={2048}
+          shadow-mapSize-height={2048}
+          shadow-camera-left={-28}
+          shadow-camera-right={28}
+          shadow-camera-top={28}
+          shadow-camera-bottom={-28}
+          shadow-bias={-0.0005}
+        />
+
+        <ContactShadows
+          key={shadowBakeKey}
+          frames={1}
+          position={[0, 0.005, 0]}
+          opacity={0.32}
+          scale={Math.max(venue.hall.width, venue.hall.length) + 8}
+          blur={1.8}
+          far={4}
+          resolution={512}
+          color="#1e1b18"
+        />
+
+        <HallArchitecture3D hall={venue.hall} onFloorClick={handleFloorClick} />
+
+        {thermalTexture && (
+          <mesh
+            position={[0, 0.008, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            raycast={() => null}
+          >
+            <planeGeometry args={[venue.hall.width, venue.hall.length]} />
+            <meshBasicMaterial map={thermalTexture} transparent depthWrite={false} />
+          </mesh>
+        )}
+
+        {venue.fixtures.map((fixture) => {
+          const sel = isItemSelected(selectedItems, 'fixture', fixture.id);
+          return fixture.type === 'mandap' ? (
+            <Mandap3D
+              key={fixture.id}
+              fixture={fixture}
+              hall={venue.hall}
+              isSelected={sel}
+              onSelect={() => handleFixtureSelect(fixture.id)}
+            />
+          ) : (
+            <Fixture3D
+              key={fixture.id}
+              fixture={fixture}
+              hall={venue.hall}
+              isSelected={sel}
+              showEffectZones={showEffectZones}
+              onSelect={() => handleFixtureSelect(fixture.id)}
+            />
+          );
+        })}
+
+        <Tables3D
+          tables={venue.tables}
+          hall={venue.hall}
+          selectedItems={selectedItems}
+          conflictTableIds={conflictTableIds}
+          spotlightTableId={spotlightTableId}
+          heatmapColors={heatmapColors}
+          onSelect={handleTableSelect}
+        />
+
+        <RivalryArcs3D
+          rivalryPairs={lintReport.rivalryPairs}
+          tables={venue.tables}
+          hallWidth={venue.hall.width}
+          hallLength={venue.hall.length}
+        />
+
+        <ChairsInstanced3D tables={venue.tables} hall={venue.hall} />
+
+        <DraughtParticles3D
+          fixtures={venue.fixtures}
+          hall={venue.hall}
+          visible={showEffectZones}
+        />
+
+        <OrbitControls
+          ref={controlsRef}
+          makeDefault
+          screenSpacePanning={false}
+          enableDamping
+          dampingFactor={0.08}
+          enableZoom
+          zoomToCursor
+          mouseButtons={mouseButtonsConfig}
+          touches={touchesConfig}
+          maxPolarAngle={Math.PI / 2 - 0.05}
+          minDistance={4}
+          maxDistance={68}
+        />
+
+        <CameraRig3D
+          controlsRef={controlsRef}
+          keysRef={keysRef}
+          shiftRef={shiftRef}
+          onReady={handleRigReady}
+        />
+
+        <FpsCounter onFps={setFps} />
+      </Canvas>
+
+      {/* Top-Left Performance & Placement HUD */}
+      <div className="absolute top-3 left-3 flex items-center gap-2 pointer-events-none flex-wrap">
+        <div className="px-2.5 py-1 rounded-lg bg-slate-900/80 backdrop-blur border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-2">
+          <span
+            className={`w-2 h-2 rounded-full ${
+              fps >= 50 ? 'bg-emerald-400' : fps >= 30 ? 'bg-amber-400' : 'bg-rose-400'
+            }`}
+          />
+          <span>{fps} FPS</span>
+          <span className="text-slate-500">•</span>
+          <span className="text-amber-300 font-semibold">{totalChairs} Instanced Chairs</span>
+        </div>
+        {activeTool !== 'select' && activeTool !== 'pan' && (
+          <div className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-amber-400/40 text-[11px] font-medium text-white">
+            Click 3D floor to place{' '}
+            <strong className="text-amber-300 capitalize">{activeTool.replace('-', ' ')}</strong>
+            {multiPlace ? ' (Multi-Place ON)' : ''}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom-Left Move | Rotate Toggle & Reset View */}
+      <div className="absolute bottom-3 left-3 flex items-center gap-1.5 flex-wrap z-10">
+        <div className="inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setDragMode('move')}
+            title="Left-Drag glides forward/back/left/right across the floor; Right-Drag rotates"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+              dragMode === 'move'
+                ? 'bg-amber-400 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Hand className="w-3 h-3" />
+            Move
+          </button>
+          <button
+            type="button"
+            onClick={() => setDragMode('rotate')}
+            title="Left-Drag rotates camera; Right-Drag pans across the floor"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+              dragMode === 'rotate'
+                ? 'bg-amber-400 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Compass className="w-3 h-3" />
+            Rotate
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => cameraApiRef.current?.resetView()}
+          title="Reset camera to full hall overview"
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/85 backdrop-blur border border-white/15 text-[11px] font-semibold text-slate-200 hover:text-amber-300 hover:border-amber-400/40 transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          Reset View
+        </button>
+      </div>
+
+      {/* Bottom-Right Controls Hint */}
+      <div className="hidden xl:block absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/75 backdrop-blur border border-white/10 text-[10px] text-slate-300 pointer-events-none">
+        {dragMode === 'move'
+          ? 'Drag to Move • Right/Alt+Drag to Rotate • Scroll to Zoom • WASD'
+          : 'Drag to Rotate • Right/Space+Drag to Move • Scroll to Zoom • WASD'}
+      </div>
+    </div>
+  );
+};

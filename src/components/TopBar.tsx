@@ -1,0 +1,656 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Box,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Columns2,
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  Flame,
+  Layers,
+  Loader2,
+  MessageSquarePlus,
+  Printer,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  Wand2,
+  Wind,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import { useVenueStore } from '../store/venueStore';
+import { computeVenueLayoutSignature, useGuestStore } from '../store/guestStore';
+import { lintSeatingLayout } from '../engine/conflictLinter';
+import {
+  exportSeatingDirectoryCsv,
+  exportVenueAndSeatingJson,
+  printBanquetChart,
+} from '../engine/exportUtils';
+import { GuestSearchBar } from './GuestSearchBar';
+import { VENUE_PRESETS } from '../data/presets';
+import { VenueLayout, ViewMode } from '../types/venue';
+
+export const TopBar: React.FC = () => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const topBarRef = useRef<HTMLElement>(null);
+  const [venueMenuOpen, setVenueMenuOpen] = useState(false);
+  const [exportSubOpen, setExportSubOpen] = useState(false);
+  const [chaosOpen, setChaosOpen] = useState(false);
+
+  const venue = useVenueStore((s) => s.venue);
+  const thermalConfig = useVenueStore((s) => s.thermalConfig);
+  const viewMode = useVenueStore((s) => s.viewMode);
+
+  const setViewMode = useVenueStore((s) => s.setViewMode);
+  const loadPreset = useVenueStore((s) => s.loadPreset);
+  const importLayout = useVenueStore((s) => s.importLayout);
+  const clearItems = useVenueStore((s) => s.clearItems);
+  const updateFixture = useVenueStore((s) => s.updateFixture);
+  const deleteTable = useVenueStore((s) => s.deleteTable);
+  const setThermalConfig = useVenueStore((s) => s.setThermalConfig);
+  const resetEnvironment = useVenueStore((s) => s.resetEnvironment);
+  const showToast = useVenueStore((s) => s.showToast);
+
+  const groups = useGuestStore((s) => s.groups);
+  const guests = useGuestStore((s) => s.guests);
+  const guestCount = guests.length;
+  const assignments = useGuestStore((s) => s.assignments);
+  const unassignedGuestIds = useGuestStore((s) => s.unassignedGuestIds);
+  const lastResult = useGuestStore((s) => s.lastResult);
+  const lastSolvedSignature = useGuestStore((s) => s.lastSolvedSignature);
+  const isSolving = useGuestStore((s) => s.isSolving);
+  const setGuestModalOpen = useGuestStore((s) => s.setGuestModalOpen);
+  const setConflictDrawerOpen = useGuestStore((s) => s.setConflictDrawerOpen);
+  const setQuickRsvpOpen = useGuestStore((s) => s.setQuickRsvpOpen);
+  const dismissSolverSummary = useGuestStore((s) => s.dismissSolverSummary);
+  const runAutoSeat = useGuestStore((s) => s.runAutoSeat);
+  const runSurgicalRepair = useGuestStore((s) => s.runSurgicalRepair);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (topBarRef.current && !topBarRef.current.contains(e.target as Node)) {
+        setVenueMenuOpen(false);
+        setChaosOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, []);
+
+  const totalSeats = venue.tables.reduce((acc, t) => acc + t.capacity, 0);
+  const liveSeatedCount = venue.tables.reduce(
+    (acc, t) => acc + (assignments[t.id]?.length ?? 0),
+    0
+  );
+  const spareSeats = Math.max(0, totalSeats - liveSeatedCount);
+  const isLayoutStale =
+    Boolean(lastResult) &&
+    Boolean(lastSolvedSignature) &&
+    computeVenueLayoutSignature(venue) !== lastSolvedSignature;
+
+  const disabledHeatersCount = venue.fixtures.filter(
+    (f) => f.type === 'heater' && f.enabled === false
+  ).length;
+  const isGaleActive = thermalConfig.windMultiplier > 1.01;
+
+  const lintReport = useMemo(
+    () =>
+      lintSeatingLayout({
+        layout: venue,
+        groups,
+        guests,
+        assignments,
+        unassignedGuestIds,
+        thermalConfig,
+      }),
+    [venue, groups, guests, assignments, unassignedGuestIds, thermalConfig]
+  );
+
+  const conflictTableIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          lintReport.conflicts
+            .filter((c) => c.type !== 'UNASSIGNED_OVERFLOW')
+            .flatMap((c) => c.tableIds)
+        )
+      ),
+    [lintReport.conflicts]
+  );
+
+  const showRepairButton =
+    lintReport.totalHardConflicts > 0 || (unassignedGuestIds.length > 0 && spareSeats > 0);
+
+  const handleFailElderlyHeater = () => {
+    setChaosOpen(false);
+    dismissSolverSummary();
+    const activeHeaters = venue.fixtures.filter(
+      (f) => f.type === 'heater' && f.enabled !== false
+    );
+    if (activeHeaters.length === 0) {
+      showToast('All heaters are already disabled.', 'info');
+      return;
+    }
+    const guestMap = new Map(guests.map((g) => [g.id, g]));
+    let bestHeater = activeHeaters[0];
+    let bestElderlyCount = -1;
+    for (const h of activeHeaters) {
+      let score = 0;
+      for (const t of venue.tables) {
+        const dist = Math.hypot(t.x - h.x, t.y - h.y);
+        if (dist > h.effectRadius + 1.5) continue;
+        for (const gid of assignments[t.id] ?? []) {
+          if (guestMap.get(gid)?.tags.includes('elderly')) score += 1;
+        }
+      }
+      if (score > bestElderlyCount) {
+        bestElderlyCount = score;
+        bestHeater = h;
+      }
+    }
+    updateFixture(bestHeater.id, { enabled: false }, true);
+    showToast(
+      `Failed ${bestHeater.label} — thermal field updated (${Math.max(0, bestElderlyCount)} elderly affected).`,
+      'warning'
+    );
+  };
+
+  const handleWinterGale = () => {
+    setChaosOpen(false);
+    dismissSolverSummary();
+    if (isGaleActive) {
+      setThermalConfig({ windMultiplier: 1.0, outsideTempC: 7.0 });
+      showToast('Winter Gale cleared: 1.0x normal air & 7.0°C outside.', 'info');
+      return;
+    }
+    useVenueStore.setState((s) => ({
+      venue: {
+        ...s.venue,
+        fixtures: s.venue.fixtures.map((f) =>
+          f.type === 'door' || f.type === 'window' ? { ...f, isOpen: true } : f
+        ),
+      },
+    }));
+    setThermalConfig({ windMultiplier: 2.4, outsideTempC: 3.0 });
+    showToast('Doors opened + Winter Gale active: 2.4x draughts & 3.0°C outside.', 'warning');
+  };
+
+  const handleRemoveTableOverflow = () => {
+    setChaosOpen(false);
+    dismissSolverSummary();
+    const occupiedUnlocked = venue.tables.find(
+      (t) => !t.isLocked && (assignments[t.id]?.length ?? 0) > 0
+    );
+    const fallbackUnlocked = venue.tables.find((t) => !t.isLocked);
+    const target = occupiedUnlocked ?? fallbackUnlocked;
+    if (!target) {
+      showToast('No unlocked table available to remove.', 'warning');
+      return;
+    }
+    const displacedCount = assignments[target.id]?.length ?? 0;
+    deleteTable(target.id);
+    showToast(
+      `Removed ${target.label} — ${displacedCount} guests moved to Overflow Dock.`,
+      'warning'
+    );
+  };
+
+  const handleResetEnvironment = () => {
+    setChaosOpen(false);
+    dismissSolverSummary();
+    resetEnvironment();
+    showToast('Environment reset: 7.0°C outside, all heaters active.', 'info');
+  };
+
+  const handleImportChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as VenueLayout;
+        if (
+          parsed &&
+          parsed.hall &&
+          Array.isArray(parsed.tables) &&
+          Array.isArray(parsed.fixtures)
+        ) {
+          importLayout({
+            version: 1,
+            name: parsed.name || 'Imported Venue',
+            hall: {
+              width: Number(parsed.hall.width) || 30,
+              length: Number(parsed.hall.length) || 24,
+              shape: parsed.hall.shape === 'l-shaped' ? 'l-shaped' : 'rect',
+              cutoutWidth: Number(parsed.hall.cutoutWidth) || 0,
+              cutoutLength: Number(parsed.hall.cutoutLength) || 0,
+              ceilingHeight: Number(parsed.hall.ceilingHeight) || 4.8,
+              venueType: parsed.hall.venueType || 'banquet',
+            },
+            fixtures: parsed.fixtures,
+            tables: parsed.tables,
+          });
+        } else {
+          alert('Invalid venue layout JSON: missing hall, tables, or fixtures.');
+        }
+      } catch {
+        alert('Could not parse JSON file.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const exportBundle = {
+    venue,
+    groups,
+    guests,
+    assignments,
+    unassignedGuestIds,
+    thermalConfig,
+    lastResult,
+  };
+
+  const viewModes: Array<{ id: ViewMode; label: string; icon: React.ReactNode }> = [
+    { id: '2d', label: '2D', icon: <Square className="w-3 h-3" /> },
+    { id: 'split', label: 'Split', icon: <Columns2 className="w-3 h-3" /> },
+    { id: '3d', label: '3D', icon: <Box className="w-3 h-3" /> },
+  ];
+
+  return (
+    <header
+      ref={topBarRef}
+      className="h-[52px] px-3 min-[1440px]:px-4 flex items-center justify-between gap-2 min-[1440px]:gap-4 border-b border-white/[0.08] bg-[#0B0E14]/95 text-zinc-200 z-30 shrink-0 select-none overflow-visible"
+    >
+      {/* LEFT ZONE: Home Link + Brand + Venue & File Menu + Capacity Pill */}
+      <div className="shrink-0 flex items-center gap-1.5 min-[1440px]:gap-2 min-w-0">
+        <Link
+          to="/"
+          title="Back to KnotPlace Home"
+          aria-label="Back to KnotPlace Home"
+          className="h-7 px-1.5 min-[1440px]:px-2 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-400 hover:text-zinc-100 flex items-center gap-1 text-[11px] font-medium transition-colors shrink-0"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span className="hidden min-[1440px]:inline">Home</span>
+        </Link>
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setVenueMenuOpen((v) => !v);
+              setChaosOpen(false);
+            }}
+            className="flex items-center gap-2 pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer"
+            title="Venue Presets, Import, Export & Reset"
+          >
+            <div className="w-7 h-7 rounded-lg bg-[#E5B869]/15 border border-[#E5B869]/40 text-[#E5B869] flex items-center justify-center shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+            </div>
+            <div className="flex items-center gap-1 text-left">
+              <span className="text-[13px] font-semibold text-zinc-100 tracking-tight truncate max-w-[130px] min-[1440px]:max-w-[195px]">
+                {venue.name}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            </div>
+          </button>
+
+          {venueMenuOpen && (
+            <div className="absolute left-0 top-full mt-2 w-72 rounded-xl bg-[#11141C]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl py-1.5 z-50 text-xs">
+              <div className="px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                <Layers className="w-3 h-3 text-[#E5B869]" />
+                Load Starter Preset
+              </div>
+              {VENUE_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    loadPreset(p.id);
+                    setVenueMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 cursor-pointer"
+                >
+                  <span className="truncate font-medium">{p.name}</span>
+                  <span className="text-[10.5px] text-zinc-500 tabular-nums shrink-0">
+                    {p.layout.tables.reduce((s, t) => s + t.capacity, 0)} seats
+                  </span>
+                </button>
+              ))}
+
+              <div className="my-1.5 border-t border-white/[0.08]" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setVenueMenuOpen(false);
+                  fileInputRef.current?.click();
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center gap-2 text-zinc-200 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Import Layout (.json)</span>
+              </button>
+
+              <div
+                className="relative"
+                onMouseEnter={() => setExportSubOpen(true)}
+                onMouseLeave={() => setExportSubOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setExportSubOpen((v) => !v)}
+                  className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Download className="w-3.5 h-3.5 text-[#E5B869]" />
+                    <span>Export</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                </button>
+
+                {exportSubOpen && (
+                  <div className="pl-3 pr-1.5 pb-1 space-y-0.5 bg-white/[0.02] border-y border-white/[0.05]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVenueMenuOpen(false);
+                        exportVenueAndSeatingJson(exportBundle);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-white/[0.07] flex items-center gap-2 text-zinc-300 cursor-pointer"
+                    >
+                      <FileJson className="w-3.5 h-3.5 text-[#E5B869]" />
+                      <span>Venue Backup (.json)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVenueMenuOpen(false);
+                        exportSeatingDirectoryCsv(exportBundle);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-white/[0.07] flex items-center gap-2 text-zinc-300 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Seating Directory (.csv)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVenueMenuOpen(false);
+                        const ok = printBanquetChart(exportBundle);
+                        if (!ok) {
+                          showToast('Popup blocked — allow popups to print Banquet Chart.', 'warning');
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-white/[0.07] flex items-center gap-2 text-zinc-300 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Printable Banquet Chart</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="my-1.5 border-t border-white/[0.08]" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setVenueMenuOpen(false);
+                  if (window.confirm('Reset workspace and clear all tables and fixtures?')) {
+                    clearItems();
+                  }
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-rose-500/10 flex items-center gap-2 text-rose-400 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Workspace</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={handleImportChange}
+        />
+
+        <span className="hidden min-[1360px]:inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium bg-white/[0.04] border border-white/[0.08] text-zinc-400 tabular-nums whitespace-nowrap">
+          {totalSeats} Seats
+          <span className="hidden min-[1540px]:inline">
+            • {venue.hall.width}×{venue.hall.length}m
+          </span>
+        </span>
+      </div>
+
+      {/* CENTER ZONE: View Switcher + Command Search Trigger */}
+      <div className="flex items-center gap-1.5 min-[1440px]:gap-2 min-w-0">
+        <div className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.08] shrink-0">
+          {viewModes.map((m) => {
+            const active = viewMode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setViewMode(m.id)}
+                className={`flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-white/[0.12] text-[#E5B869]'
+                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                }`}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <GuestSearchBar />
+      </div>
+
+      {/* RIGHT ZONE: Split Status Pill + Quick RSVP + Chaos + Repair + Auto-Seat */}
+      <div className="shrink-0 flex items-center gap-1.5 min-[1440px]:gap-2">
+        {/* Unified Split Status Pill */}
+        <div className="inline-flex items-center rounded-lg bg-white/[0.04] border border-white/[0.08] overflow-hidden text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setGuestModalOpen(true)}
+            title={
+              isLayoutStale
+                ? 'Manage guests (layout modified since last solve)'
+                : 'Open Guest Manager'
+            }
+            className="px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] text-zinc-200 font-medium tabular-nums transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
+          >
+            <span>
+              Seated {liveSeatedCount}/{guestCount}
+            </span>
+            {isLayoutStale && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#E5B869]"
+                title="Layout modified since last solve"
+              />
+            )}
+          </button>
+
+          <div className="w-px h-4 bg-white/[0.08]" />
+
+          <button
+            type="button"
+            onClick={() =>
+              setConflictDrawerOpen(
+                true,
+                lintReport.totalHardConflicts === 0 && lintReport.overflowCount > 0
+                  ? 'overflow'
+                  : 'conflicts'
+              )
+            }
+            title="Inspect live constraint conflicts and unassigned overflow guests"
+            className="px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] font-medium tabular-nums transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+          >
+            {lintReport.totalHardConflicts > 0 ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                <span className="text-rose-400 font-semibold">
+                  {lintReport.totalHardConflicts} Conflicts
+                </span>
+                {lintReport.overflowCount > 0 && (
+                  <span className="text-amber-300 text-[11px] font-medium">
+                    • {lintReport.overflowCount} Ovfl
+                  </span>
+                )}
+              </>
+            ) : lintReport.overflowCount > 0 ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                <span className="text-amber-300 font-medium">
+                  {lintReport.overflowCount} Overflow
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="text-zinc-300">0 Conflicts</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* + Quick RSVP */}
+        <button
+          type="button"
+          onClick={() => setQuickRsvpOpen(true)}
+          title="Parse WhatsApp RSVP messages into guest families"
+          className="flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+        >
+          <MessageSquarePlus className="w-3.5 h-3.5 text-zinc-400" />
+          <span>+ Quick RSVP</span>
+        </button>
+
+        {/* Chaos Stress-Test Dropdown */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setChaosOpen((v) => !v);
+              setVenueMenuOpen(false);
+            }}
+            title="Live wedding chaos stress tests"
+            className={`flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+              isGaleActive || disabledHeatersCount > 0
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5 text-zinc-400" />
+            <span>Chaos</span>
+            <ChevronDown className="w-3 h-3 text-zinc-500" />
+          </button>
+
+          {chaosOpen && (
+            <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-[#11141C]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl py-1.5 z-50 text-xs">
+              <button
+                type="button"
+                onClick={handleFailElderlyHeater}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>Fail Nearest Elderly Heater</span>
+                </span>
+                {disabledHeatersCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-semibold tabular-nums">
+                    {disabledHeatersCount} off
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleWinterGale}
+                className={`w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 cursor-pointer ${
+                  isGaleActive ? 'bg-white/[0.05] text-zinc-100 font-semibold' : 'text-zinc-200'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Wind className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>Open Doors + Winter Gale (2.4x)</span>
+                </span>
+                {isGaleActive && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/[0.12] text-[#E5B869] text-[10px] font-semibold">
+                    <Check className="w-2.5 h-2.5" /> ON
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveTableOverflow}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span>Remove 1 Table (Overflow Stress)</span>
+                </span>
+              </button>
+              <div className="my-1 border-t border-white/[0.08]" />
+              <button
+                type="button"
+                onClick={handleResetEnvironment}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center gap-2 text-emerald-400 font-medium cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Reset Environment</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Conditional Crimson Surgical Repair CTA */}
+        {showRepairButton && (
+          <button
+            type="button"
+            disabled={isSolving || venue.tables.length === 0}
+            onClick={() =>
+              runSurgicalRepair(venue, {
+                thermalConfig,
+                conflictTableIds,
+                violationsBefore: lintReport.totalHardConflicts,
+              })
+            }
+            title="Repair only violating/overflow tables while preserving unaffected guests"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>Surgical Repair</span>
+          </button>
+        )}
+
+        {/* Primary Champagne Gold CTA: Auto-Seat Guests */}
+        <button
+          type="button"
+          disabled={isSolving || venue.tables.length === 0}
+          onClick={() => runAutoSeat(venue, thermalConfig)}
+          title="Run Simulated Annealing solver in Web Worker"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#E5B869] to-[#D4A353] hover:brightness-105 text-[#090B10] shadow-sm disabled:opacity-50 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+        >
+          {isSolving ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+          ) : (
+            <Wand2 className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>{isSolving ? 'Solving...' : 'Auto-Seat Guests'}</span>
+        </button>
+      </div>
+    </header>
+  );
+};
