@@ -324,10 +324,10 @@ export const TopBar: React.FC = () => {
   return (
     <header
       ref={topBarRef}
-      className="h-[52px] px-3 min-[1440px]:px-4 flex items-center justify-between gap-2 min-[1440px]:gap-4 border-b border-white/[0.08] bg-[#0B0E14]/95 text-zinc-200 z-30 shrink-0 select-none overflow-visible"
+      className="h-[52px] px-2 sm:px-3 min-[1440px]:px-4 flex items-center justify-between gap-1.5 sm:gap-2 min-[1440px]:gap-4 border-b border-white/[0.08] bg-[#0B0E14]/95 text-zinc-200 z-30 shrink-0 select-none overflow-visible"
     >
       {/* LEFT ZONE: Home Link + Brand + Venue & File Menu + Capacity Pill */}
-      <div className="min-w-0 flex items-center gap-1.5 min-[1440px]:gap-2">
+      <div className="flex-1 md:flex-initial min-w-0 flex items-center gap-1 sm:gap-1.5 min-[1440px]:gap-2">
         <Link
           to="/"
           title="Back to KnotPlace Home"
@@ -345,7 +345,7 @@ export const TopBar: React.FC = () => {
               setVenueMenuOpen((v) => !v);
               setChaosOpen(false);
             }}
-            className="flex items-center gap-2 pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer min-w-0 max-w-full"
+            className="flex items-center gap-1.5 sm:gap-2 pr-1 sm:pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer min-w-0 max-w-full"
             title="Venue Presets, Import, Export & Reset"
           >
             <img
@@ -358,7 +358,7 @@ export const TopBar: React.FC = () => {
                 <span className="hidden sm:inline text-[12px] font-semibold text-zinc-100 tracking-tight truncate">
                   KnotPlace
                 </span>
-                <span className="text-[11px] sm:text-[10px] font-medium sm:font-normal text-zinc-200 sm:text-zinc-400 truncate max-w-[92px] sm:max-w-[115px] min-[1440px]:max-w-[180px]">
+                <span className="text-[11px] sm:text-[10px] font-medium sm:font-normal text-zinc-200 sm:text-zinc-400 truncate sm:max-w-[115px] min-[1440px]:max-w-[180px]">
                   {venue.name}
                 </span>
               </div>
@@ -533,7 +533,7 @@ export const TopBar: React.FC = () => {
       </div>
 
       {/* CENTER ZONE: View Switcher + Command Search Trigger */}
-      <div className="flex-1 flex items-center justify-center gap-1.5 min-[1440px]:gap-2 min-w-0">
+      <div className="shrink-0 md:shrink md:flex-1 flex items-center justify-center gap-1.5 min-[1440px]:gap-2 md:min-w-0">
         <div className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.08] shrink-0">
           {viewModes.map((m) => {
             const active = viewMode === m.id;
@@ -585,7 +585,8 @@ export const TopBar: React.FC = () => {
             className="px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] text-zinc-200 font-medium tabular-nums transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
           >
             <span>
-              Seated {liveSeatedCount}/{guestCount}
+              <span className="hidden sm:inline">Seated </span>
+              {liveSeatedCount}/{guestCount}
             </span>
             {isLayoutStale && (
               <span
