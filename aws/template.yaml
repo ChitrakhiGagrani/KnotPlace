@@ -105,6 +105,8 @@ Resources:
         Minify: true
         Target: es2022
         Format: cjs
+        External:
+          - "@aws-sdk/*"
         EntryPoints:
           - aws/lambdas/plans.ts
 
@@ -123,6 +125,8 @@ Resources:
         Minify: true
         Target: es2022
         Format: cjs
+        External:
+          - "@aws-sdk/*"
         EntryPoints:
           - aws/lambdas/parseRsvp.ts
 
@@ -142,6 +146,8 @@ Resources:
         Minify: true
         Target: es2022
         Format: cjs
+        External:
+          - "@aws-sdk/*"
         EntryPoints:
           - aws/lambdas/repairPlan.ts
 
@@ -201,6 +207,8 @@ Resources:
         Minify: true
         Target: es2022
         Format: cjs
+        External:
+          - "@aws-sdk/*"
         EntryPoints:
           - aws/lambdas/rsvpTrigger.ts
 
