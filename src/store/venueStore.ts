@@ -182,6 +182,7 @@ interface VenueStoreState {
   setZoom2D: (zoom: number) => void;
   triggerFit2D: () => void;
   toggleInspectorOpen: () => void;
+  setInspectorOpen: (open: boolean) => void;
   showToast: (text: string, tone?: 'warning' | 'info') => void;
   clearToast: () => void;
 
@@ -338,6 +339,7 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
   setZoom2D: (zoom2D) => set({ zoom2D: Math.min(3, Math.max(0.35, zoom2D)) }),
   triggerFit2D: () => set((s) => ({ fit2DNonce: s.fit2DNonce + 1 })),
   toggleInspectorOpen: () => set((s) => ({ isInspectorOpen: !s.isInspectorOpen })),
+  setInspectorOpen: (isInspectorOpen) => set({ isInspectorOpen }),
 
   showToast: (text, tone = 'warning') => {
     if (toastTimer) clearTimeout(toastTimer);

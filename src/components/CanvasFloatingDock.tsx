@@ -122,14 +122,14 @@ export const CanvasFloatingDock: React.FC = () => {
           <span>Zones</span>
         </button>
 
-        <div className="w-px h-4 bg-white/[0.08] mx-0.5" />
+        <div className="hidden md:block w-px h-4 bg-white/[0.08] mx-0.5" />
 
         {/* Grid Snap Toggle */}
         <button
           type="button"
           onClick={toggleSnapToGrid}
           title="Toggle 0.5m Grid Snap"
-          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+          className={`hidden md:flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
             snapToGrid
               ? 'bg-white/[0.1] border-white/[0.14] text-zinc-100'
               : 'bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.07]'
@@ -146,7 +146,7 @@ export const CanvasFloatingDock: React.FC = () => {
               type="button"
               onClick={() => setZoom2D(zoom2D - 0.15)}
               title="Zoom Out"
-              className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] cursor-pointer"
+              className="hidden md:block p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] cursor-pointer"
             >
               <Minus className="w-3 h-3" />
             </button>
@@ -154,7 +154,7 @@ export const CanvasFloatingDock: React.FC = () => {
               type="button"
               onClick={() => setZoom2D(1)}
               title="Reset Zoom to 100%"
-              className="px-1.5 py-1 text-[11px] font-mono tabular-nums text-zinc-200 hover:bg-white/[0.07] cursor-pointer min-w-[42px] text-center"
+              className="hidden md:block px-1.5 py-1 text-[11px] font-mono tabular-nums text-zinc-200 hover:bg-white/[0.07] cursor-pointer min-w-[42px] text-center"
             >
               {Math.round(zoom2D * 100)}%
             </button>
@@ -162,11 +162,11 @@ export const CanvasFloatingDock: React.FC = () => {
               type="button"
               onClick={() => setZoom2D(zoom2D + 0.15)}
               title="Zoom In"
-              className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] cursor-pointer"
+              className="hidden md:block p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] cursor-pointer"
             >
               <Plus className="w-3 h-3" />
             </button>
-            <div className="w-px h-3.5 bg-white/[0.08]" />
+            <div className="hidden md:block w-px h-3.5 bg-white/[0.08]" />
             <button
               type="button"
               onClick={triggerFit2D}
@@ -179,10 +179,10 @@ export const CanvasFloatingDock: React.FC = () => {
           </div>
         )}
 
-        <div className="w-px h-4 bg-white/[0.08] mx-0.5" />
+        <div className="hidden md:block w-px h-4 bg-white/[0.08] mx-0.5" />
 
         {/* Undo / Redo */}
-        <div className="inline-flex items-center bg-white/[0.04] rounded-lg border border-white/[0.07] overflow-hidden">
+        <div className="hidden md:inline-flex items-center bg-white/[0.04] rounded-lg border border-white/[0.07] overflow-hidden">
           <button
             type="button"
             onClick={undo}
@@ -209,7 +209,7 @@ export const CanvasFloatingDock: React.FC = () => {
           type="button"
           onClick={() => setHelpOpen((v) => !v)}
           title="Keyboard & Navigation Shortcuts"
-          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+          className={`hidden md:block p-1.5 rounded-lg border transition-colors cursor-pointer ${
             helpOpen
               ? 'bg-white/[0.12] border-white/[0.15] text-[#E5B869]'
               : 'bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.07]'

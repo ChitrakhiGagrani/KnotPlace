@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useVenueStore } from '../store/venueStore';
 import { useGuestStore } from '../store/guestStore';
+import { useViewportTier } from '../utils/useViewportTier';
 import { SolverWeights } from '../types/guests';
 import { evaluateVenueTables } from '../engine/spatialScore';
 import { VENUE_PRESETS } from '../data/presets';
@@ -100,7 +101,9 @@ export const PropertiesPanel: React.FC = () => {
   const [batchRadiusDraft, setBatchRadiusDraft] = useState(4.8);
   const [prioritiesOpen, setPrioritiesOpen] = useState(false);
 
-  const isBottom = inspectorDock === 'bottom';
+  const viewportTier = useViewportTier();
+  const isSlideOver = viewportTier !== 'desktop';
+  const isBottom = !isSlideOver && inspectorDock === 'bottom';
 
   const selectedTables: Table[] = [];
   const selectedFixtures: Fixture[] = [];
@@ -189,7 +192,9 @@ export const PropertiesPanel: React.FC = () => {
   return (
     <aside
       className={`bg-[#0D1017]/95 backdrop-blur-xl text-zinc-200 flex flex-col shrink-0 z-20 ${
-        isBottom
+        isSlideOver
+          ? 'h-full w-[310px] max-w-[90vw] border-l border-white/[0.08] overflow-y-auto shadow-2xl'
+          : isBottom
           ? 'w-full h-64 border-t border-white/[0.08] overflow-y-auto'
           : `w-[310px] overflow-y-auto ${
               inspectorDock === 'left'
@@ -211,29 +216,31 @@ export const PropertiesPanel: React.FC = () => {
         </span>
 
         <div className="flex items-center gap-1 shrink-0">
-          <div
-            className="inline-flex items-center bg-white/[0.04] border border-white/[0.08] rounded-md p-0.5 gap-0.5"
-            title="Move Inspector to Left, Down, or Right"
-          >
-            {DOCK_BUTTONS.map((btn) => {
-              const active = inspectorDock === btn.id;
-              return (
-                <button
-                  key={btn.id}
-                  type="button"
-                  onClick={() => setInspectorDock(btn.id)}
-                  title={`Dock Inspector ${btn.label}`}
-                  className={`p-1 rounded text-[10px] transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-white/[0.14] text-[#E5B869]'
-                      : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]'
-                  }`}
-                >
-                  {btn.icon}
-                </button>
-              );
-            })}
-          </div>
+          {!isSlideOver && (
+            <div
+              className="inline-flex items-center bg-white/[0.04] border border-white/[0.08] rounded-md p-0.5 gap-0.5"
+              title="Move Inspector to Left, Down, or Right"
+            >
+              {DOCK_BUTTONS.map((btn) => {
+                const active = inspectorDock === btn.id;
+                return (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    onClick={() => setInspectorDock(btn.id)}
+                    title={`Dock Inspector ${btn.label}`}
+                    className={`p-1 rounded text-[10px] transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-white/[0.14] text-[#E5B869]'
+                        : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {btn.icon}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <button
             type="button"

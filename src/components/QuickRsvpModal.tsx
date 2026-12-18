@@ -246,7 +246,9 @@ export const QuickRsvpModal: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5 tabular-nums">
                 <Sparkles className="w-3.5 h-3.5 text-[#E5B869]" />
-                Live Parsed Preview ({editableEntries.length} families • {totalNewGuests} guests)
+                Live Parsed Preview ({editableEntries.length}{' '}
+                {editableEntries.length === 1 ? 'family' : 'families'} • {totalNewGuests}{' '}
+                {totalNewGuests === 1 ? 'guest' : 'guests'})
               </span>
               {guests.length === 0 && (
                 <span className="text-[11px] text-zinc-500">

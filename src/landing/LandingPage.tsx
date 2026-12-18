@@ -18,21 +18,21 @@ import './landing.css';
 
 export const LandingPage: React.FC = () => {
   return (
-    <div className="landing-page min-h-screen bg-slate-950 text-[#111827]">
+    <div className="landing-page min-h-screen overflow-x-hidden bg-slate-950 text-[#111827]">
       {/* Seamless Dark Frosted-Glass Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/75 text-white backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <img
               src="/images/logo-mark.png"
               alt="KnotPlace logo"
-              className="h-10 w-10 rounded-xl border border-[#E5B869]/40 object-cover shadow-sm"
+              className="h-9 w-9 shrink-0 rounded-xl border border-[#E5B869]/40 object-cover shadow-sm sm:h-10 sm:w-10"
             />
-            <div>
-              <div className="font-display text-lg font-semibold tracking-tight text-white">
+            <div className="min-w-0">
+              <div className="truncate font-display text-base font-semibold tracking-tight text-white sm:text-lg">
                 KnotPlace
               </div>
-              <div className="text-[11px] font-medium text-slate-300">
+              <div className="truncate text-[10.5px] font-medium text-slate-300 sm:text-[11px]">
                 2D &amp; 3D Seating Studio
               </div>
             </div>
@@ -52,9 +52,10 @@ export const LandingPage: React.FC = () => {
 
           <Link
             to="/studio"
-            className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-5 py-2 text-sm font-semibold text-slate-950 shadow-sm transition-all hover:bg-amber-400 hover:shadow"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition-all hover:bg-amber-400 hover:shadow sm:px-5 sm:text-sm"
           >
-            Open 2D &amp; 3D Studio
+            <span className="sm:hidden">Open Studio</span>
+            <span className="hidden sm:inline">Open 2D &amp; 3D Studio</span>
             <ArrowUpRight className="h-4 w-4" />
           </Link>
         </div>
@@ -63,7 +64,7 @@ export const LandingPage: React.FC = () => {
       {/* Full-Bleed Unobstructed Cinematic Hero */}
       <section
         id="hero-arena"
-        className="relative min-h-[540px] overflow-hidden bg-slate-950 lg:min-h-[580px]"
+        className="relative min-h-[480px] overflow-hidden bg-slate-950 sm:min-h-[540px] lg:min-h-[580px]"
       >
         {/* Crisp Full-Bleed Winter Shaadi Photography with Slow 20s Ken Burns Zoom */}
         <div
@@ -82,58 +83,58 @@ export const LandingPage: React.FC = () => {
           className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950 to-transparent"
         />
 
-        <div className="relative z-10 mx-auto max-w-7xl px-6 pt-8 pb-14 lg:pt-10 lg:pb-16">
-          <div className="max-w-2xl space-y-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900/65 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-xl">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              2D thermal PDE &amp; constraint solver for 400+ winter guests
+        <div className="relative z-10 mx-auto max-w-7xl px-4 pt-6 pb-12 sm:px-6 sm:pt-8 sm:pb-14 lg:pt-10 lg:pb-16">
+          <div className="max-w-2xl space-y-5 sm:space-y-6">
+            <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/15 bg-slate-900/65 px-3 py-1.5 text-[11px] font-semibold text-amber-200 shadow-lg backdrop-blur-xl sm:px-3.5 sm:text-xs">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+              <span>2D thermal PDE &amp; constraint solver for 400+ winter guests</span>
             </div>
 
-            <h1 className="font-display text-4xl leading-[1.06] font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
+            <h1 className="font-display text-3xl leading-[1.08] font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
               Seat 400 winter guests without freezing Grandma or seating rival uncles together.
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-slate-200 sm:text-lg">
+            <p className="max-w-xl text-sm leading-relaxed text-slate-200 sm:text-lg">
               Place heaters, doors, windows, and the Shaadi Mandap inside your hall. KnotPlace
               models real winter draught plumes, clears wheelchair corridors, keeps feuding uncles
               apart, and repairs only affected tables on last-minute RSVPs.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-col items-stretch gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
               <Link
                 to="/studio"
-                className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg transition-all hover:bg-amber-400 hover:shadow-xl"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg transition-all hover:bg-amber-400 hover:shadow-xl"
               >
                 Launch 2D + 3D Studio
                 <ArrowUpRight className="h-4 w-4" />
               </Link>
               <a
                 href="#constraints"
-                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-slate-900/60 px-5 py-3 text-sm font-semibold text-white shadow-sm backdrop-blur-xl transition-colors hover:bg-slate-900/80"
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/20 bg-slate-900/60 px-5 py-3 text-sm font-semibold text-white shadow-sm backdrop-blur-xl transition-colors hover:bg-slate-900/80"
               >
                 Explore Constraints
               </a>
             </div>
 
             {/* Representative Classic Banquet Preset Specs */}
-            <div className="grid max-w-xl grid-cols-3 gap-3 pt-3">
-              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
-                <div className="text-xs font-medium text-slate-300">Classic Preset</div>
-                <div className="mt-1 font-display text-2xl font-semibold text-white tabular-nums">
+            <div className="grid max-w-xl grid-cols-1 gap-2.5 pt-2 min-[420px]:grid-cols-3 sm:gap-3 sm:pt-3">
+              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3 shadow-2xl backdrop-blur-xl sm:p-3.5">
+                <div className="text-[11px] font-medium text-slate-300 sm:text-xs">Classic Preset</div>
+                <div className="mt-1 font-display text-xl font-semibold text-white tabular-nums sm:text-2xl">
                   400 Seats
                 </div>
                 <div className="text-[11px] text-slate-400">40 banquet tables</div>
               </div>
-              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
-                <div className="text-xs font-medium text-slate-300">Thermal Engine</div>
-                <div className="mt-1 font-display text-2xl font-semibold text-amber-400 tabular-nums">
+              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3 shadow-2xl backdrop-blur-xl sm:p-3.5">
+                <div className="text-[11px] font-medium text-slate-300 sm:text-xs">Thermal Engine</div>
+                <div className="mt-1 font-display text-xl font-semibold text-amber-400 tabular-nums sm:text-2xl">
                   56×42 PDE
                 </div>
                 <div className="text-[11px] text-slate-400">Heat &amp; wind-chill</div>
               </div>
-              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3.5 shadow-2xl backdrop-blur-xl">
-                <div className="text-xs font-medium text-slate-300">Web Worker SA</div>
-                <div className="mt-1 font-display text-2xl font-semibold text-emerald-400 tabular-nums">
+              <div className="rounded-xl border border-white/15 bg-slate-900/65 p-3 shadow-2xl backdrop-blur-xl sm:p-3.5">
+                <div className="text-[11px] font-medium text-slate-300 sm:text-xs">Web Worker SA</div>
+                <div className="mt-1 font-display text-xl font-semibold text-emerald-400 tabular-nums sm:text-2xl">
                   &lt; 350 ms
                 </div>
                 <div className="text-[11px] text-slate-400">60 FPS UI thread</div>
@@ -144,15 +145,15 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* Dedicated Section 2: Studio Preview & Capabilities Showcase */}
-      <section id="studio-preview" className="border-b border-slate-800 bg-slate-950 py-16">
-        <div className="mx-auto max-w-6xl px-6">
+      <section id="studio-preview" className="border-b border-slate-800 bg-slate-950 py-12 sm:py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-900 px-3 py-1 text-xs font-semibold text-amber-300">
                 <Sparkles className="h-3.5 w-3.5" />
                 2D CAD Blueprint + 3D Three.js Studio
               </div>
-              <h2 className="font-display text-3xl font-semibold text-white">
+              <h2 className="font-display text-2xl font-semibold text-white sm:text-3xl">
                 Design your venue, simulate winter gales, and solve 400 seats in Split View
               </h2>
               <p className="text-sm leading-relaxed text-slate-300">
@@ -251,10 +252,10 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* Bento Showcase Cards with Real Unblurred Photography & Micro-Diagrams */}
-      <section id="constraints" className="bg-[#F7F9FC] py-16">
-        <div className="mx-auto max-w-7xl px-6">
+      <section id="constraints" className="bg-[#F7F9FC] py-12 sm:py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="max-w-2xl space-y-2">
-            <h2 className="font-display text-3xl font-semibold text-slate-900">
+            <h2 className="font-display text-2xl font-semibold text-slate-900 sm:text-3xl">
               Every human detail modeled cleanly in space and temperature
             </h2>
             <p className="text-sm leading-relaxed text-slate-600">
@@ -352,7 +353,7 @@ export const LandingPage: React.FC = () => {
                   </div>
 
                   {/* Mini Stability Matrix Visual */}
-                  <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3 md:col-span-5">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3 min-[420px]:grid-cols-4 md:col-span-5">
                     {[
                       { id: 'T-01', repaired: false },
                       { id: 'T-02', repaired: true },
@@ -422,11 +423,11 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* Venue Presets Section */}
-      <section id="venues" className="border-t border-slate-200 bg-white py-16">
-        <div className="mx-auto max-w-7xl px-6">
+      <section id="venues" className="border-t border-slate-200 bg-white py-12 sm:py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-3xl font-semibold text-slate-900">
+              <h2 className="font-display text-2xl font-semibold text-slate-900 sm:text-3xl">
                 Three starter venue blueprints ready in the studio
               </h2>
               <p className="mt-1 text-sm text-slate-600">
@@ -499,8 +500,8 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      <footer className="border-t border-slate-200 bg-slate-50 py-7 text-center text-xs text-slate-500">
-        <div className="inline-flex items-center justify-center gap-2">
+      <footer className="border-t border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500 sm:py-7">
+        <div className="inline-flex flex-wrap items-center justify-center gap-2">
           <img
             src="/images/logo-mark.png"
             alt="KnotPlace"

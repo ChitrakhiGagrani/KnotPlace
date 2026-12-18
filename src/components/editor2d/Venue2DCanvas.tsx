@@ -19,6 +19,7 @@ import {
 import { FixtureNode2D } from './FixtureNode2D';
 import { TableNode2D } from './TableNode2D';
 import { EditorTool, Fixture, SelectedItem } from '../../types/venue';
+import { useViewportTier } from '../../utils/useViewportTier';
 
 Konva.pixelRatio = Math.min(
   typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
@@ -206,6 +207,18 @@ export const Venue2DCanvas: React.FC = () => {
     startStageY: number;
     moved: boolean;
   } | null>(null);
+  const touchGestureRef = useRef<{
+    mode: 'pan' | 'pinch';
+    startClientX: number;
+    startClientY: number;
+    startStageX: number;
+    startStageY: number;
+    lastDist: number;
+    lastCenter: { x: number; y: number };
+    moved: boolean;
+  } | null>(null);
+  const viewportTier = useViewportTier();
+  const isMobileViewer = viewportTier === 'mobile';
   const keys2DRef = useRef<Set<string>>(new Set());
   const shift2DRef = useRef(false);
   const justFinishedMarqueeRef = useRef(false);
@@ -888,6 +901,111 @@ export const Venue2DCanvas: React.FC = () => {
     }
   };
 
+  const handleStageTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const stage = stageRef.current;
+    const touches = e.evt.touches;
+    if (!stage || !touches) return;
+
+    if (touches.length === 2) {
+      e.evt.preventDefault();
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const t1 = touches[0];
+      const t2 = touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+      const center = {
+        x: (t1.clientX + t2.clientX) / 2 - rect.left,
+        y: (t1.clientY + t2.clientY) / 2 - rect.top,
+      };
+      touchGestureRef.current = {
+        mode: 'pinch',
+        startClientX: 0,
+        startClientY: 0,
+        startStageX: stage.x(),
+        startStageY: stage.y(),
+        lastDist: dist,
+        lastCenter: center,
+        moved: true,
+      };
+      return;
+    }
+
+    if (touches.length === 1 && (e.target === stage || isPanMode || isMobileViewer)) {
+      const t = touches[0];
+      touchGestureRef.current = {
+        mode: 'pan',
+        startClientX: t.clientX,
+        startClientY: t.clientY,
+        startStageX: stage.x(),
+        startStageY: stage.y(),
+        lastDist: 0,
+        lastCenter: { x: 0, y: 0 },
+        moved: false,
+      };
+    }
+  };
+
+  const handleStageTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const g = touchGestureRef.current;
+    const stage = stageRef.current;
+    const touches = e.evt.touches;
+    if (!g || !stage || !touches) return;
+
+    if (g.mode === 'pinch' && touches.length === 2) {
+      e.evt.preventDefault();
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const t1 = touches[0];
+      const t2 = touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+      const center = {
+        x: (t1.clientX + t2.clientX) / 2 - rect.left,
+        y: (t1.clientY + t2.clientY) / 2 - rect.top,
+      };
+      const oldScale = stage.scaleX() || 1;
+      const nextScale = Math.min(3.0, Math.max(0.35, oldScale * (dist / g.lastDist)));
+      const pointTo = {
+        x: (g.lastCenter.x - stage.x()) / oldScale,
+        y: (g.lastCenter.y - stage.y()) / oldScale,
+      };
+      const nextPos = {
+        x: center.x - pointTo.x * nextScale,
+        y: center.y - pointTo.y * nextScale,
+      };
+      applyStageViewport(nextScale, nextPos.x, nextPos.y);
+      g.lastDist = dist;
+      g.lastCenter = center;
+      return;
+    }
+
+    if (g.mode === 'pan' && touches.length === 1) {
+      const t = touches[0];
+      const dx = t.clientX - g.startClientX;
+      const dy = t.clientY - g.startClientY;
+      if (!g.moved && Math.hypot(dx, dy) > 4) {
+        g.moved = true;
+      }
+      if (g.moved) {
+        e.evt.preventDefault();
+        stage.position({ x: g.startStageX + dx, y: g.startStageY + dy });
+        stage.batchDraw();
+      }
+    }
+  };
+
+  const handleStageTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const g = touchGestureRef.current;
+    const stage = stageRef.current;
+    if (g?.mode === 'pinch' && stage) {
+      const finalZoom = stage.scaleX() || 1;
+      lastImperativeZoomRef.current = finalZoom;
+      setZoom2D(finalZoom);
+    }
+    if (!e.evt.touches || e.evt.touches.length === 0) {
+      touchGestureRef.current = null;
+    }
+  };
+
   const handleStageClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (justFinishedMarqueeRef.current) {
       justFinishedMarqueeRef.current = false;
@@ -1005,6 +1123,10 @@ export const Venue2DCanvas: React.FC = () => {
       }
 
       const draggedNode = nodeRefsMap.current.get(`${kind}:${id}`) ?? null;
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        draggedNode?.stopDrag();
+        return;
+      }
       const draggedZoneNode = kind === 'fixture' ? zoneRefsMap.current.get(id) : undefined;
 
       dragStateRef.current = {
@@ -1286,7 +1408,7 @@ export const Venue2DCanvas: React.FC = () => {
       onContextMenu={(e) => e.preventDefault()}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
-      className={`relative w-full h-full bg-slate-100 overflow-hidden select-none ${
+      className={`relative w-full h-full touch-none bg-slate-100 overflow-hidden select-none ${
         isPanMode
           ? 'cursor-grab active:cursor-grabbing'
           : activeTool !== 'select'
@@ -1310,6 +1432,9 @@ export const Venue2DCanvas: React.FC = () => {
         onMouseDown={handleStageMouseDown}
         onMouseMove={handleStageMouseMove}
         onMouseUp={handleStageMouseUp}
+        onTouchStart={handleStageTouchStart}
+        onTouchMove={handleStageTouchMove}
+        onTouchEnd={handleStageTouchEnd}
         onClick={handleStageClick}
         onWheel={handleWheel}
       >

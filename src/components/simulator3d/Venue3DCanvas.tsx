@@ -796,7 +796,7 @@ export const Venue3DCanvas: React.FC = () => {
       onPointerEnter={() => setActiveCanvasPane('3d')}
       onPointerDown={() => setActiveCanvasPane('3d')}
       onContextMenu={(e) => e.preventDefault()}
-      className={`relative w-full h-full bg-gradient-to-b from-slate-900 via-slate-800 to-amber-950/30 overflow-hidden ${
+      className={`relative w-full h-full touch-none bg-gradient-to-b from-slate-900 via-slate-800 to-amber-950/30 overflow-hidden ${
         effectiveMove ? 'cursor-grab active:cursor-grabbing' : isSeatPov ? 'cursor-move' : ''
       }`}
     >
@@ -1132,7 +1132,7 @@ export const Venue3DCanvas: React.FC = () => {
       <div className="absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-10">
         <div className="flex items-center gap-1.5 flex-wrap pointer-events-auto">
           {!isSeatPov && (
-            <div className="inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
+            <div className="hidden md:inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setDragMode('move')}

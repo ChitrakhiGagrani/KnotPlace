@@ -15,6 +15,7 @@ import {
   FileJson,
   FileSpreadsheet,
   Flame,
+  Info,
   Layers,
   Link2,
   Loader2,
@@ -44,6 +45,7 @@ import { VENUE_PRESETS } from '../data/presets';
 import { ViewMode } from '../types/venue';
 import { useCloudStore } from '../store/cloudStore';
 import { buildCloudShareUrl } from '../services/awsClient';
+import { useViewportTier } from '../utils/useViewportTier';
 
 export const TopBar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -70,7 +72,12 @@ export const TopBar: React.FC = () => {
   const setThermalConfig = useVenueStore((s) => s.setThermalConfig);
   const resetEnvironment = useVenueStore((s) => s.resetEnvironment);
   const openDemoTour = useVenueStore((s) => s.openDemoTour);
+  const toggleInspectorOpen = useVenueStore((s) => s.toggleInspectorOpen);
+  const isInspectorOpen = useVenueStore((s) => s.isInspectorOpen);
   const showToast = useVenueStore((s) => s.showToast);
+
+  const viewportTier = useViewportTier();
+  const isCompact = viewportTier !== 'desktop';
 
   const groups = useGuestStore((s) => s.groups);
   const guests = useGuestStore((s) => s.guests);
@@ -303,11 +310,16 @@ export const TopBar: React.FC = () => {
     lastResult,
   };
 
-  const viewModes: Array<{ id: ViewMode; label: string; icon: React.ReactNode }> = [
-    { id: '2d', label: '2D', icon: <Square className="w-3 h-3" /> },
-    { id: 'split', label: 'Split', icon: <Columns2 className="w-3 h-3" /> },
-    { id: '3d', label: '3D', icon: <Box className="w-3 h-3" /> },
-  ];
+  const viewModes: Array<{ id: ViewMode; label: string; icon: React.ReactNode }> = isCompact
+    ? [
+        { id: '2d', label: '2D', icon: <Square className="w-3 h-3" /> },
+        { id: '3d', label: '3D', icon: <Box className="w-3 h-3" /> },
+      ]
+    : [
+        { id: '2d', label: '2D', icon: <Square className="w-3 h-3" /> },
+        { id: 'split', label: 'Split', icon: <Columns2 className="w-3 h-3" /> },
+        { id: '3d', label: '3D', icon: <Box className="w-3 h-3" /> },
+      ];
 
   return (
     <header
@@ -343,10 +355,10 @@ export const TopBar: React.FC = () => {
             />
             <div className="flex items-center gap-1 text-left min-w-0">
               <div className="flex flex-col leading-tight min-w-0">
-                <span className="text-[12px] font-semibold text-zinc-100 tracking-tight truncate">
+                <span className="hidden sm:inline text-[12px] font-semibold text-zinc-100 tracking-tight truncate">
                   KnotPlace
                 </span>
-                <span className="text-[10px] text-zinc-400 truncate max-w-[115px] min-[1440px]:max-w-[180px]">
+                <span className="text-[11px] sm:text-[10px] font-medium sm:font-normal text-zinc-200 sm:text-zinc-400 truncate max-w-[92px] sm:max-w-[115px] min-[1440px]:max-w-[180px]">
                   {venue.name}
                 </span>
               </div>
@@ -543,7 +555,9 @@ export const TopBar: React.FC = () => {
           })}
         </div>
 
-        <GuestSearchBar />
+        <div className="hidden md:block">
+          <GuestSearchBar />
+        </div>
 
         <button
           type="button"
@@ -581,7 +595,7 @@ export const TopBar: React.FC = () => {
             )}
           </button>
 
-          <div className="w-px h-4 bg-white/[0.08]" />
+          <div className="hidden md:block w-px h-4 bg-white/[0.08]" />
 
           <button
             type="button"
@@ -594,7 +608,7 @@ export const TopBar: React.FC = () => {
               )
             }
             title="Inspect live constraint conflicts and unassigned overflow guests"
-            className="px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] font-medium tabular-nums transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+            className="hidden md:flex px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] font-medium tabular-nums transition-colors cursor-pointer items-center gap-1.5 whitespace-nowrap"
           >
             {lintReport.totalHardConflicts > 0 ? (
               <>
@@ -624,8 +638,23 @@ export const TopBar: React.FC = () => {
           </button>
         </div>
 
+        {/* Mobile Optional Info / Inspector Drawer Button */}
+        <button
+          type="button"
+          onClick={toggleInspectorOpen}
+          title={isInspectorOpen ? 'Hide Hall Info' : 'Show Hall Info'}
+          aria-label="Toggle Hall Info"
+          className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+            isInspectorOpen
+              ? 'bg-[#E5B869]/15 border-[#E5B869]/45 text-[#E5B869]'
+              : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
+          }`}
+        >
+          <Info className="w-3.5 h-3.5" />
+        </button>
+
         {/* Cloud Sync / LocalStack AWS Pill */}
-        <div className="relative">
+        <div className="relative hidden md:block">
           <button
             type="button"
             onClick={() => {
@@ -858,14 +887,14 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => setQuickRsvpOpen(true)}
           title="Parse WhatsApp RSVP messages into guest families"
-          className="flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="hidden md:flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           <MessageSquarePlus className="w-3.5 h-3.5 text-zinc-400" />
           <span>+ Quick RSVP</span>
         </button>
 
         {/* Chaos Stress-Test Dropdown */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0 hidden md:block">
           <button
             type="button"
             onClick={() => {
@@ -954,7 +983,7 @@ export const TopBar: React.FC = () => {
               })
             }
             title="Repair only violating/overflow tables while preserving unaffected guests"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span>Surgical Repair</span>
@@ -967,7 +996,7 @@ export const TopBar: React.FC = () => {
           disabled={isSolving || venue.tables.length === 0}
           onClick={() => runAutoSeat(venue, thermalConfig)}
           title="Run Simulated Annealing solver in Web Worker"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#E5B869] to-[#D4A353] hover:brightness-105 text-[#090B10] shadow-sm disabled:opacity-50 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#E5B869] to-[#D4A353] hover:brightness-105 text-[#090B10] shadow-sm disabled:opacity-50 transition-all cursor-pointer shrink-0 whitespace-nowrap"
         >
           {isSolving ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />

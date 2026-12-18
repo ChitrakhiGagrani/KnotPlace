@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   Cloud,
   RotateCcw,
+  Smartphone,
   Wrench,
   X,
 } from 'lucide-react';
@@ -24,15 +25,18 @@ import { computeVenueLayoutSignature, useGuestStore } from './store/guestStore';
 import { useCloudStore } from './store/cloudStore';
 import { lintSeatingLayout } from './engine/conflictLinter';
 import { VENUE_PRESETS } from './data/presets';
+import { useViewportTier } from './utils/useViewportTier';
 
 export const App: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const loadPreset = useVenueStore((s) => s.loadPreset);
   const viewMode = useVenueStore((s) => s.viewMode);
+  const setViewMode = useVenueStore((s) => s.setViewMode);
   const paletteDock = useVenueStore((s) => s.paletteDock);
   const inspectorDock = useVenueStore((s) => s.inspectorDock);
   const isInspectorOpen = useVenueStore((s) => s.isInspectorOpen);
   const toggleInspectorOpen = useVenueStore((s) => s.toggleInspectorOpen);
+  const setInspectorOpen = useVenueStore((s) => s.setInspectorOpen);
   const selectedItems = useVenueStore((s) => s.selectedItems);
   const venue = useVenueStore((s) => s.venue);
   const toast = useVenueStore((s) => s.toast);
@@ -56,6 +60,23 @@ export const App: React.FC = () => {
 
   const prevUnassignedLenRef = useRef(unassignedGuestIds.length);
   const hydratedPlanRef = useRef<string | null>(null);
+  const viewportTier = useViewportTier();
+  const isMobile = viewportTier === 'mobile';
+  const isCompactViewport = viewportTier !== 'desktop';
+  const prevCompactRef = useRef<boolean | null>(null);
+  const [mobileBannerDismissed, setMobileBannerDismissed] = useState(false);
+
+  // Adapt layout on tablet/mobile (< 1100px): switch Split -> 2D and collapse Inspector into a slide-over drawer
+  useEffect(() => {
+    const prev = prevCompactRef.current;
+    prevCompactRef.current = isCompactViewport;
+    if (isCompactViewport && prev !== true) {
+      if (useVenueStore.getState().viewMode === 'split') {
+        setViewMode('2d');
+      }
+      setInspectorOpen(false);
+    }
+  }, [isCompactViewport, setViewMode, setInspectorOpen]);
 
   // Support deep-linked preset selection from the Landing Page (e.g. /studio?preset=l-shaped-hall)
   // AND shareable DynamoDB plan links (e.g. /studio?planId=shaadi-a8f3k2)
@@ -191,18 +212,40 @@ export const App: React.FC = () => {
     setActiveTool,
   ]);
 
-  const showPalette = true;
-  const inspectorRightWidth = isInspectorOpen && inspectorDock === 'right' ? 310 : 0;
-  const inspectorBottomHeight = isInspectorOpen && inspectorDock === 'bottom' ? 256 : 0;
+  const showPalette = !isMobile;
+  const inspectorRightWidth =
+    !isCompactViewport && isInspectorOpen && inspectorDock === 'right' ? 310 : 0;
+  const inspectorBottomHeight =
+    !isCompactViewport && isInspectorOpen && inspectorDock === 'bottom' ? 256 : 0;
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#090B10] text-zinc-100">
       <TopBar />
 
+      {/* Mobile Preview Mode Banner (< 768px) */}
+      {isMobile && !mobileBannerDismissed && (
+        <div className="md:hidden px-3 py-1.5 bg-[#141926] border-b border-[#E5B869]/30 text-[11px] text-zinc-200 flex items-center justify-between gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <Smartphone className="w-3.5 h-3.5 text-[#E5B869] shrink-0" />
+            <span className="truncate">
+              Mobile preview mode — open on desktop to edit floor plan
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileBannerDismissed(true)}
+            className="text-zinc-400 hover:text-zinc-100 cursor-pointer shrink-0 p-0.5"
+            aria-label="Dismiss mobile preview notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Middle Row: Left Rail + Canvas Workspace + Collapsible Inspector */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {showPalette && paletteDock === 'left' && <ToolPalette />}
-        {isInspectorOpen && inspectorDock === 'left' && <PropertiesPanel />}
+        {!isCompactViewport && isInspectorOpen && inspectorDock === 'left' && <PropertiesPanel />}
 
         <main className="relative flex-1 flex min-w-0 min-h-0 overflow-hidden bg-[#090B10]">
           {viewMode === '2d' && (
@@ -234,8 +277,8 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Collapsed Inspector Expand Handle */}
-          {!isInspectorOpen && (
+          {/* Collapsed Inspector Expand Handle (Desktop & Tablet) */}
+          {!isInspectorOpen && !isMobile && (
             <button
               type="button"
               onClick={toggleInspectorOpen}
@@ -248,12 +291,25 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        {isInspectorOpen && inspectorDock === 'right' && <PropertiesPanel />}
+        {!isCompactViewport && isInspectorOpen && inspectorDock === 'right' && <PropertiesPanel />}
         {showPalette && paletteDock === 'right' && <ToolPalette />}
       </div>
 
-      {isInspectorOpen && inspectorDock === 'bottom' && <PropertiesPanel />}
+      {!isCompactViewport && isInspectorOpen && inspectorDock === 'bottom' && <PropertiesPanel />}
       {showPalette && paletteDock === 'bottom' && <ToolPalette />}
+
+      {/* Tablet / Mobile Slide-Over Inspector Drawer */}
+      {isCompactViewport && isInspectorOpen && (
+        <>
+          <div
+            className="fixed inset-0 top-[52px] z-30 bg-black/50 backdrop-blur-[1px]"
+            onClick={() => setInspectorOpen(false)}
+          />
+          <div className="fixed right-0 top-[52px] bottom-0 z-40">
+            <PropertiesPanel />
+          </div>
+        </>
+      )}
 
       {/* Modals & Drawers */}
       <GuestManagerModal />
@@ -272,9 +328,9 @@ export const App: React.FC = () => {
             bottom:
               inspectorBottomHeight +
               (showPalette && paletteDock === 'bottom' ? 62 : 0) +
-              72,
+              92,
           }}
-          className="fixed z-40 px-3.5 py-3 rounded-2xl bg-[#11141C]/95 backdrop-blur-xl text-zinc-100 border border-white/10 shadow-2xl w-[310px] space-y-2"
+          className="fixed z-40 px-3.5 py-3 rounded-2xl bg-[#11141C]/95 backdrop-blur-xl text-zinc-100 border border-white/10 shadow-2xl w-[310px] max-w-[calc(100vw-24px)] space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
@@ -362,9 +418,9 @@ export const App: React.FC = () => {
             bottom:
               inspectorBottomHeight +
               (showPalette && paletteDock === 'bottom' ? 62 : 0) +
-              72,
+              92,
           }}
-          className="fixed z-40 px-3.5 py-3 rounded-2xl bg-[#11141C]/95 backdrop-blur-xl text-zinc-100 border border-white/10 shadow-2xl w-[300px] space-y-1.5"
+          className="fixed z-40 px-3.5 py-3 rounded-2xl bg-[#11141C]/95 backdrop-blur-xl text-zinc-100 border border-white/10 shadow-2xl w-[300px] max-w-[calc(100vw-24px)] space-y-1.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
