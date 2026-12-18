@@ -422,6 +422,7 @@ export const Venue3DCanvas: React.FC = () => {
   const [altPressed, setAltPressed] = useState(false);
 
   const venue = useVenueStore((s) => s.venue);
+  const viewMode = useVenueStore((s) => s.viewMode);
   const thermalConfig = useVenueStore((s) => s.thermalConfig);
   const activeTool = useVenueStore((s) => s.activeTool);
   const multiPlace = useVenueStore((s) => s.multiPlace);
@@ -954,7 +955,12 @@ export const Venue3DCanvas: React.FC = () => {
       </Canvas>
 
       {/* Top-Left Performance & Placement HUD */}
-      <div className="absolute top-3 left-3 flex items-center gap-2 pointer-events-none flex-wrap">
+      <div className="absolute top-3 left-3 right-3 flex items-center gap-2 pointer-events-none flex-wrap z-10">
+        {viewMode === 'split' && (
+          <div className="px-2.5 py-1 rounded-md bg-[#11141C]/85 backdrop-blur-md border border-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
+            3D Walkthrough
+          </div>
+        )}
         <div className="px-2.5 py-1 rounded-lg bg-slate-900/80 backdrop-blur border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-2">
           <span
             className={`w-2 h-2 rounded-full ${
@@ -1122,76 +1128,81 @@ export const Venue3DCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* Bottom-Left Move | Rotate Toggle, Seat POV & Reset View */}
-      <div className="absolute bottom-3 left-3 flex items-center gap-1.5 flex-wrap z-10">
-        {!isSeatPov && (
-          <div className="inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setDragMode('move')}
-              title="Left-Drag glides forward/back/left/right across the floor; Right-Drag rotates"
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                dragMode === 'move'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Hand className="w-3 h-3" />
-              Move
-            </button>
-            <button
-              type="button"
-              onClick={() => setDragMode('rotate')}
-              title="Left-Drag rotates camera; Right-Drag pans across the floor"
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                dragMode === 'rotate'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Compass className="w-3 h-3" />
-              Rotate
-            </button>
-          </div>
-        )}
+      {/* Bottom 3D Controls & Orbit Hint (scoped strictly inside 3D pane) */}
+      <div className="absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-10">
+        <div className="flex items-center gap-1.5 flex-wrap pointer-events-auto">
+          {!isSeatPov && (
+            <div className="inline-flex bg-slate-900/85 backdrop-blur border border-white/15 rounded-lg p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setDragMode('move')}
+                title="Left-Drag glides forward/back/left/right across the floor; Right-Drag rotates"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                  dragMode === 'move'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Hand className="w-3 h-3" />
+                Move
+              </button>
+              <button
+                type="button"
+                onClick={() => setDragMode('rotate')}
+                title="Left-Drag rotates camera; Right-Drag pans across the floor"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                  dragMode === 'rotate'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Compass className="w-3 h-3" />
+                Rotate
+              </button>
+            </div>
+          )}
 
-        <button
-          type="button"
-          onClick={handleToggleSeatPov}
-          disabled={venue.tables.length === 0}
-          title={
-            isSeatPov
-              ? 'Return from Seat POV to overhead camera (Esc)'
-              : 'Sit at selected table at guest eye-level (y = 1.25m) facing the Mandap'
-          }
-          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg backdrop-blur border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
-            isSeatPov
-              ? 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300'
-              : 'bg-slate-900/85 text-amber-300 border-amber-400/35 hover:bg-amber-400/15'
-          }`}
+          <button
+            type="button"
+            onClick={handleToggleSeatPov}
+            disabled={venue.tables.length === 0}
+            title={
+              isSeatPov
+                ? 'Return from Seat POV to overhead camera (Esc)'
+                : 'Sit at selected table at guest eye-level (y = 1.25m) facing the Mandap'
+            }
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg backdrop-blur border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+              isSeatPov
+                ? 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300'
+                : 'bg-slate-900/85 text-amber-300 border-amber-400/35 hover:bg-amber-400/15'
+            }`}
+          >
+            <Eye className="w-3 h-3" />
+            {isSeatPov ? 'Exit Seat POV' : 'Seat POV'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => cameraApiRef.current?.resetView()}
+            title="Reset camera to full hall overview"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/85 backdrop-blur border border-white/15 text-[11px] font-semibold text-slate-200 hover:text-amber-300 hover:border-amber-400/40 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reset View
+          </button>
+        </div>
+
+        <div
+          className={`${
+            viewMode === 'split' ? 'hidden 2xl:block' : 'hidden xl:block'
+          } px-2.5 py-1 rounded-lg bg-slate-900/75 backdrop-blur border border-white/10 text-[10px] text-slate-300 max-w-full truncate`}
         >
-          <Eye className="w-3 h-3" />
-          {isSeatPov ? 'Exit Seat POV' : 'Seat POV'}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => cameraApiRef.current?.resetView()}
-          title="Reset camera to full hall overview"
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/85 backdrop-blur border border-white/15 text-[11px] font-semibold text-slate-200 hover:text-amber-300 hover:border-amber-400/40 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3 h-3" />
-          Reset View
-        </button>
-      </div>
-
-      {/* Bottom-Right Controls Hint */}
-      <div className="hidden xl:block absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/75 backdrop-blur border border-white/10 text-[10px] text-slate-300 pointer-events-none">
-        {isSeatPov
-          ? 'Drag to Look Around • [ / ] Switch Seat • R Center Mandap • Esc Exit POV'
-          : dragMode === 'move'
-            ? 'Drag to Move • Right/Alt+Drag to Rotate • Scroll to Zoom • WASD'
-            : 'Drag to Rotate • Right/Space+Drag to Move • Scroll to Zoom • WASD'}
+          {isSeatPov
+            ? 'Drag to Look Around • [ / ] Switch Seat • R Center Mandap • Esc Exit POV'
+            : dragMode === 'move'
+              ? 'Drag to Move • Right/Alt+Drag to Rotate • Scroll to Zoom • WASD'
+              : 'Drag to Rotate • Right/Space+Drag to Move • Scroll to Zoom • WASD'}
+        </div>
       </div>
     </div>
   );

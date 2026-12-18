@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Eye,
   Play,
-  Sparkles,
   Wand2,
   Wind,
   Wrench,
@@ -155,8 +154,12 @@ export const DemoTourOverlay: React.FC = () => {
     <div className="fixed bottom-20 left-16 z-40 w-[335px] rounded-2xl bg-[#11141C]/95 backdrop-blur-xl text-zinc-100 border border-[#E5B869]/35 shadow-2xl p-3.5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#E5B869]">
-          <Sparkles className="w-3.5 h-3.5" />
-          Judge Demo Walkthrough ({stepIdx + 1}/{STEPS.length})
+          <img
+            src="/images/logo-mark.png"
+            alt="KnotPlace"
+            className="w-4 h-4 rounded-sm border border-[#E5B869]/40 object-cover"
+          />
+          KnotPlace Demo Tour ({stepIdx + 1}/{STEPS.length})
         </span>
         <button
           type="button"

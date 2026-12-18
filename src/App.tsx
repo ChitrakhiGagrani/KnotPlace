@@ -206,36 +206,33 @@ export const App: React.FC = () => {
 
         <main className="relative flex-1 flex min-w-0 min-h-0 overflow-hidden bg-[#090B10]">
           {viewMode === '2d' && (
-            <div className="flex-1 min-w-0 h-full relative">
+            <div className="flex-1 min-w-0 h-full relative overflow-hidden">
               <Venue2DCanvas />
+              <CanvasFloatingDock />
             </div>
           )}
 
           {viewMode === '3d' && (
-            <div className="flex-1 min-w-0 h-full relative">
+            <div className="flex-1 min-w-0 h-full relative overflow-hidden">
               <Venue3DCanvas />
+              <CanvasFloatingDock />
             </div>
           )}
 
           {viewMode === 'split' && (
             <div className="flex-1 flex flex-col lg:flex-row min-w-0 h-full">
-              <div className="w-full lg:w-1/2 h-1/2 lg:h-full border-b lg:border-b-0 lg:border-r border-white/[0.08] relative min-w-0 min-h-0">
+              <div className="w-full lg:w-1/2 h-1/2 lg:h-full border-b lg:border-b-0 lg:border-r border-white/[0.08] relative min-w-0 min-h-0 overflow-hidden">
                 <Venue2DCanvas />
                 <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#11141C]/85 backdrop-blur-md border border-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-zinc-300 pointer-events-none">
                   2D Floor Plan
                 </div>
+                <CanvasFloatingDock />
               </div>
-              <div className="w-full lg:w-1/2 h-1/2 lg:h-full relative min-w-0 min-h-0">
+              <div className="w-full lg:w-1/2 h-1/2 lg:h-full relative min-w-0 min-h-0 overflow-hidden">
                 <Venue3DCanvas />
-                <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#11141C]/85 backdrop-blur-md border border-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-zinc-300 pointer-events-none">
-                  3D Walkthrough
-                </div>
               </div>
             </div>
           )}
-
-          {/* Centered Floating Canvas Control Dock */}
-          <CanvasFloatingDock />
 
           {/* Collapsed Inspector Expand Handle */}
           {!isInspectorOpen && (

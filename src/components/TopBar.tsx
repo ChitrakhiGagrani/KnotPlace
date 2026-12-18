@@ -22,7 +22,6 @@ import {
   Play,
   Printer,
   RotateCcw,
-  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -316,7 +315,7 @@ export const TopBar: React.FC = () => {
       className="h-[52px] px-3 min-[1440px]:px-4 flex items-center justify-between gap-2 min-[1440px]:gap-4 border-b border-white/[0.08] bg-[#0B0E14]/95 text-zinc-200 z-30 shrink-0 select-none overflow-visible"
     >
       {/* LEFT ZONE: Home Link + Brand + Venue & File Menu + Capacity Pill */}
-      <div className="shrink-0 flex items-center gap-1.5 min-[1440px]:gap-2 min-w-0">
+      <div className="min-w-0 flex items-center gap-1.5 min-[1440px]:gap-2">
         <Link
           to="/"
           title="Back to KnotPlace Home"
@@ -327,23 +326,30 @@ export const TopBar: React.FC = () => {
           <span className="hidden min-[1440px]:inline">Home</span>
         </Link>
 
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             type="button"
             onClick={() => {
               setVenueMenuOpen((v) => !v);
               setChaosOpen(false);
             }}
-            className="flex items-center gap-2 pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer"
+            className="flex items-center gap-2 pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer min-w-0 max-w-full"
             title="Venue Presets, Import, Export & Reset"
           >
-            <div className="w-7 h-7 rounded-lg bg-[#E5B869]/15 border border-[#E5B869]/40 text-[#E5B869] flex items-center justify-center shrink-0">
-              <Sparkles className="w-3.5 h-3.5" />
-            </div>
-            <div className="flex items-center gap-1 text-left">
-              <span className="text-[13px] font-semibold text-zinc-100 tracking-tight truncate max-w-[130px] min-[1440px]:max-w-[195px]">
-                {venue.name}
-              </span>
+            <img
+              src="/images/logo-mark.png"
+              alt="KnotPlace"
+              className="w-7 h-7 rounded-lg border border-[#E5B869]/40 object-cover shrink-0"
+            />
+            <div className="flex items-center gap-1 text-left min-w-0">
+              <div className="flex flex-col leading-tight min-w-0">
+                <span className="text-[12px] font-semibold text-zinc-100 tracking-tight truncate">
+                  KnotPlace
+                </span>
+                <span className="text-[10px] text-zinc-400 truncate max-w-[115px] min-[1440px]:max-w-[180px]">
+                  {venue.name}
+                </span>
+              </div>
               <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             </div>
           </button>
@@ -515,7 +521,7 @@ export const TopBar: React.FC = () => {
       </div>
 
       {/* CENTER ZONE: View Switcher + Command Search Trigger */}
-      <div className="flex items-center gap-1.5 min-[1440px]:gap-2 min-w-0">
+      <div className="flex-1 flex items-center justify-center gap-1.5 min-[1440px]:gap-2 min-w-0">
         <div className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.08] shrink-0">
           {viewModes.map((m) => {
             const active = viewMode === m.id;
@@ -655,15 +661,15 @@ export const TopBar: React.FC = () => {
             ) : (
               <Cloud className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span className="hidden min-[1360px]:inline font-mono text-[10.5px]">
+            <span className="hidden min-[1360px]:inline-block max-w-[120px] truncate font-mono text-[10.5px]">
               {isRsvpRunning
                 ? rsvpStage || 'Repairing...'
                 : cloudSyncStatus === 'syncing'
                 ? 'Syncing...'
                 : cloudPlanId
                 ? isCloudViewOnly
-                  ? `${cloudPlanId} (View)`
-                  : cloudPlanId
+                  ? 'View-Only'
+                  : 'Saved'
                 : cloudSyncStatus === 'ready'
                 ? cloudBackend === 'localstack'
                   ? 'LocalStack'

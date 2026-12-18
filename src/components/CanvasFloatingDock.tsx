@@ -47,7 +47,7 @@ export const CanvasFloatingDock: React.FC = () => {
   return (
     <div
       ref={helpRef}
-      className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto max-w-[calc(100%-16px)]"
     >
       {helpOpen && (
         <div className="mb-2.5 mx-auto w-[340px] rounded-xl bg-[#11141C]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl p-3.5 text-[11px] text-zinc-300 space-y-2">
@@ -85,7 +85,7 @@ export const CanvasFloatingDock: React.FC = () => {
         </div>
       )}
 
-      <div className="bg-[#11141C]/90 backdrop-blur-xl border border-white/[0.1] rounded-2xl shadow-2xl px-2.5 py-1.5 flex items-center gap-1.5 text-xs text-zinc-300 select-none">
+      <div className="bg-[#11141C]/90 backdrop-blur-xl border border-white/[0.1] rounded-2xl shadow-2xl px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 max-w-full text-xs text-zinc-300 select-none">
         {/* Overlay Segmented Control: Off | Warmth | Groups */}
         <div
           className="inline-flex items-center bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.07]"

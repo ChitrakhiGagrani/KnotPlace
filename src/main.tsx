@@ -26,8 +26,13 @@ createRoot(document.getElementById('root')!).render(
           element={
             <Suspense
               fallback={
-                <div className="h-screen w-screen flex items-center justify-center bg-[#090B10] text-zinc-200 text-sm font-medium">
-                  Loading KnotPlace 2D &amp; 3D Studio...
+                <div className="h-screen w-screen flex flex-col items-center justify-center gap-3 bg-[#090B10] text-zinc-200 text-sm font-medium">
+                  <img
+                    src="/images/logo-mark.png"
+                    alt="KnotPlace"
+                    className="w-12 h-12 rounded-2xl border border-[#E5B869]/40 object-cover shadow-lg"
+                  />
+                  <span>Loading KnotPlace 2D &amp; 3D Studio...</span>
                 </div>
               }
             >

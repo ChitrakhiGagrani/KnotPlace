@@ -146,7 +146,7 @@ export const GuestSearchBar: React.FC = () => {
         type="button"
         onClick={() => setOpen(true)}
         title="Search guests, families, tables, or tags (Ctrl+K)"
-        className="w-36 min-[1440px]:w-44 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs text-zinc-400 flex items-center justify-between gap-1.5 transition-colors cursor-pointer shrink-0"
+        className="w-32 min-[1360px]:w-36 min-[1440px]:w-44 min-w-0 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs text-zinc-400 flex items-center justify-between gap-1.5 transition-colors cursor-pointer shrink"
       >
         <span className="flex items-center gap-2 truncate">
           <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />

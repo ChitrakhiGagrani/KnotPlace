@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Cpu,
-  Flame,
   Grid2x2,
   Layers,
   MessageSquarePlus,
@@ -24,15 +23,17 @@ export const LandingPage: React.FC = () => {
       <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/75 text-white backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm">
-              <Flame className="h-4.5 w-4.5" />
-            </div>
+            <img
+              src="/images/logo-mark.png"
+              alt="KnotPlace logo"
+              className="h-10 w-10 rounded-xl border border-[#E5B869]/40 object-cover shadow-sm"
+            />
             <div>
               <div className="font-display text-lg font-semibold tracking-tight text-white">
                 KnotPlace
               </div>
               <div className="text-[11px] font-medium text-slate-300">
-                Shaadi Seating Solver
+                2D &amp; 3D Seating Studio
               </div>
             </div>
           </div>
@@ -499,8 +500,17 @@ export const LandingPage: React.FC = () => {
       </section>
 
       <footer className="border-t border-slate-200 bg-slate-50 py-7 text-center text-xs text-slate-500">
-        KnotPlace · Shaadi Seating Solver — 2D thermal PDE, surgical repair, 2D CAD arena &amp; 3D
-        Three.js studio
+        <div className="inline-flex items-center justify-center gap-2">
+          <img
+            src="/images/logo-mark.png"
+            alt="KnotPlace"
+            className="h-5 w-5 rounded-md border border-[#E5B869]/40 object-cover"
+          />
+          <span>
+            <strong className="font-semibold text-slate-700">KnotPlace</strong> — 2D thermal PDE,
+            surgical repair, 2D CAD arena &amp; 3D Three.js studio
+          </span>
+        </div>
       </footer>
     </div>
   );

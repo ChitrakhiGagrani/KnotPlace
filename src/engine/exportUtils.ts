@@ -378,7 +378,7 @@ export function buildPrintBanquetHtml(input: ExportBundleInput): string {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(venue.name)} — Banquet Seating Chart</title>
+  <title>KnotPlace — ${escapeHtml(venue.name)} Seating Chart</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; background: #ffffff; margin: 24px; }
     h1 { font-size: 20px; margin: 0 0 6px; }
@@ -398,7 +398,7 @@ export function buildPrintBanquetHtml(input: ExportBundleInput): string {
   </style>
 </head>
 <body>
-  <h1>${escapeHtml(venue.name)} — Banquet Seating Directory</h1>
+  <h1>KnotPlace — ${escapeHtml(venue.name)} Seating Directory</h1>
   <div class="summary">
     <span><strong>Hall:</strong> ${venue.hall.width}m × ${venue.hall.length}m</span>
     <span><strong>Seated:</strong> ${seatedCount}/${totalGuests}</span>

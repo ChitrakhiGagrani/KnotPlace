@@ -199,8 +199,8 @@ export const PropertiesPanel: React.FC = () => {
       }`}
     >
       {/* Inspector Header Bar */}
-      <div className="px-3.5 py-2.5 border-b border-white/[0.08] bg-[#0B0E14]/90 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 backdrop-blur-md">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 truncate">
+      <div className="px-2.5 py-2 border-b border-white/[0.08] bg-[#0B0E14]/90 flex items-center justify-between gap-1.5 shrink-0 sticky top-0 z-10 backdrop-blur-md">
+        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-zinc-400 truncate min-w-0">
           {isMulti
             ? `Inspector • Multi (${selectedTables.length + selectedFixtures.length})`
             : singleTable
