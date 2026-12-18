@@ -16,6 +16,9 @@ import { ParsedRsvpEntry, parseRsvpMessages } from '../engine/rsvpParser';
 import { lintSeatingLayout } from '../engine/conflictLinter';
 import { GuestSide, GuestTag } from '../types/guests';
 
+const WINTER_DEMO_RSVP_TEXT =
+  'Kulkarni Uncle family 4 guests, 1 wheelchair, 1 elderly, separate from Gupta';
+
 const SAMPLE_MESSAGES = [
   {
     label: 'VIP Senior Family',
@@ -53,7 +56,13 @@ export const QuickRsvpModal: React.FC = () => {
   const showToast = useVenueStore((s) => s.showToast);
 
   const apiEndpoint = useCloudStore((s) => s.apiEndpoint);
+  const cloudPlanId = useCloudStore((s) => s.planId);
+  const isCloudViewOnly = useCloudStore((s) => s.isViewOnly);
+  const rsvpStage = useCloudStore((s) => s.rsvpStage);
+  const lastExecutionArn = useCloudStore((s) => s.lastExecutionArn);
+  const lastExecutionMs = useCloudStore((s) => s.lastExecutionMs);
   const runCloudRsvpRepair = useCloudStore((s) => s.runCloudRsvpRepair);
+  const cancelCloudRsvpRepair = useCloudStore((s) => s.cancelCloudRsvpRepair);
 
   const [rawText, setRawText] = useState(SAMPLE_MESSAGES[0].text);
   const [editableEntries, setEditableEntries] = useState<ParsedRsvpEntry[]>([]);
@@ -136,7 +145,9 @@ export const QuickRsvpModal: React.FC = () => {
   };
 
   const handleCloudStepFunctionsRepair = async () => {
-    if (editableEntries.length === 0 || isCloudRunning || !apiEndpoint) return;
+    if (editableEntries.length === 0 || isCloudRunning || !apiEndpoint || (cloudPlanId && isCloudViewOnly)) {
+      return;
+    }
     setCloudError(null);
     setIsCloudRunning(true);
     const res = await runCloudRsvpRepair({
@@ -151,9 +162,13 @@ export const QuickRsvpModal: React.FC = () => {
       );
       return;
     }
+    if (res.noChanges) {
+      setCloudError(res.message || 'No valid RSVP updates found (Step Functions skipped repair).');
+      return;
+    }
     setOpen(false);
     showToast(
-      `AWS Step Functions SUCCEEDED in ${res.durationMs}ms (Plan ${res.planId})`,
+      `AWS Step Functions SUCCEEDED in ${res.durationMs}ms (Plan ${res.planId} v${res.version})`,
       'info'
     );
   };
@@ -200,6 +215,13 @@ export const QuickRsvpModal: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-medium text-zinc-400">Sample messages:</span>
+            <button
+              type="button"
+              onClick={() => setRawText(WINTER_DEMO_RSVP_TEXT)}
+              className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#E5B869]/15 hover:bg-[#E5B869]/25 text-[#E5B869] border border-[#E5B869]/40 transition-colors cursor-pointer"
+            >
+              Load Sample Winter RSVP
+            </button>
             {SAMPLE_MESSAGES.map((s) => (
               <button
                 key={s.label}
@@ -337,10 +359,40 @@ export const QuickRsvpModal: React.FC = () => {
               {cloudError}
             </div>
           )}
+          {isCloudRunning && rsvpStage && (
+            <div className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-[11px] text-sky-200 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
+                Step Functions Stage: <strong className="text-white">{rsvpStage}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelCloudRsvpRepair();
+                  setIsCloudRunning(false);
+                }}
+                className="px-2 py-0.5 rounded bg-white/[0.1] hover:bg-white/[0.2] text-[10.5px] font-semibold text-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+          {!isCloudRunning && lastExecutionArn && (
+            <div className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[10.5px] font-mono text-emerald-300 flex items-center justify-between gap-2">
+              <span className="truncate" title={lastExecutionArn}>
+                Last StepFn: {lastExecutionArn}
+              </span>
+              {lastExecutionMs !== null && (
+                <span className="shrink-0 tabular-nums font-semibold">{lastExecutionMs}ms</span>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-[11px] text-zinc-500">
-              {apiEndpoint
-                ? 'Step Functions endpoint connected'
+              {cloudPlanId && isCloudViewOnly
+                ? 'Shared View-Only plan — click "Save as My Copy" in TopBar Cloud menu before cloud repair'
+                : apiEndpoint
+                ? 'Step Functions async endpoint connected'
                 : 'Configure Cloud endpoint in TopBar for AWS Step Functions'}
             </span>
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -366,11 +418,19 @@ export const QuickRsvpModal: React.FC = () => {
 
               <button
                 type="button"
-                disabled={editableEntries.length === 0 || !canRepair || !apiEndpoint || isCloudRunning}
+                disabled={
+                  editableEntries.length === 0 ||
+                  !canRepair ||
+                  !apiEndpoint ||
+                  isCloudRunning ||
+                  Boolean(cloudPlanId && isCloudViewOnly)
+                }
                 onClick={handleCloudStepFunctionsRepair}
                 title={
-                  apiEndpoint
-                    ? 'Execute ParseAndValidateRsvp -> ThermalRepairAndPersist via AWS Step Functions'
+                  cloudPlanId && isCloudViewOnly
+                    ? 'Fork this shared plan via "Save as My Copy" in TopBar first'
+                    : apiEndpoint
+                    ? 'Execute ParseAndValidateRsvp -> Choice -> ThermalRepairAndPersist via AWS Step Functions'
                     : 'Set LocalStack or AWS API Gateway URL in the TopBar Cloud menu first'
                 }
                 className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
@@ -380,7 +440,9 @@ export const QuickRsvpModal: React.FC = () => {
                 ) : (
                   <Cloud className="w-3.5 h-3.5" />
                 )}
-                {isCloudRunning ? 'Running Workflow...' : 'AWS Step Functions Repair'}
+                {isCloudRunning
+                  ? rsvpStage || 'Running Workflow...'
+                  : 'AWS Step Functions Repair'}
               </button>
             </div>
           </div>

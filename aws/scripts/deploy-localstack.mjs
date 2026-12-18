@@ -109,7 +109,7 @@ async function bundleLambdas() {
       bundle: true,
       minify: true,
       platform: 'node',
-      target: 'node20',
+      target: 'node22',
       format: 'cjs',
       sourcemap: false,
       logLevel: 'warning',
@@ -212,10 +212,11 @@ async function upsertLambda(lambda, spec, zipBuffer, extraEnv = {}) {
     await lambda.send(
       new CreateFunctionCommand({
         FunctionName: spec.functionName,
-        Runtime: 'nodejs20.x',
+        Runtime: 'nodejs22.x',
         Role: DUMMY_ROLE_ARN,
         Handler: 'index.handler',
         Code: { ZipFile: zipBuffer },
+        Runtime: 'nodejs22.x',
         Timeout: spec.timeout,
         MemorySize: spec.memorySize,
         Environment,
@@ -233,6 +234,7 @@ async function upsertLambda(lambda, spec, zipBuffer, extraEnv = {}) {
     await lambda.send(
       new UpdateFunctionConfigurationCommand({
         FunctionName: spec.functionName,
+        Runtime: 'nodejs22.x',
         Timeout: spec.timeout,
         MemorySize: spec.memorySize,
         Environment,
@@ -319,6 +321,13 @@ async function recreateApiGateway(apigw, lambda, plansArn, rsvpTriggerArn) {
   const rsvpRes = await apigw.send(
     new CreateResourceCommand({ restApiId, parentId: rootId, pathPart: 'rsvp' })
   );
+  const rsvpExecutionIdRes = await apigw.send(
+    new CreateResourceCommand({
+      restApiId,
+      parentId: rsvpRes.id,
+      pathPart: '{executionId}',
+    })
+  );
 
   const wireRoute = async (resourceId, httpMethod, targetArn) => {
     await apigw.send(
@@ -348,6 +357,8 @@ async function recreateApiGateway(apigw, lambda, plansArn, rsvpTriggerArn) {
   await wireRoute(planIdRes.id, 'OPTIONS', plansArn);
   await wireRoute(rsvpRes.id, 'POST', rsvpTriggerArn);
   await wireRoute(rsvpRes.id, 'OPTIONS', rsvpTriggerArn);
+  await wireRoute(rsvpExecutionIdRes.id, 'GET', rsvpTriggerArn);
+  await wireRoute(rsvpExecutionIdRes.id, 'OPTIONS', rsvpTriggerArn);
 
   for (const [idx, fn] of ['knotplace-plans', 'knotplace-rsvp-trigger'].entries()) {
     try {

@@ -61,19 +61,27 @@ export const App: React.FC = () => {
   // AND shareable DynamoDB plan links (e.g. /studio?planId=shaadi-a8f3k2)
   useEffect(() => {
     const requestedPlanId = searchParams.get('planId');
-    if (requestedPlanId && hydratedPlanRef.current !== requestedPlanId) {
-      hydratedPlanRef.current = requestedPlanId;
-      void hydratePlanFromCloud(requestedPlanId).then((ok) => {
-        const { showToast } = useVenueStore.getState();
-        if (ok) {
-          showToast(`Loaded shared plan "${requestedPlanId}" from DynamoDB.`, 'info');
-        } else {
-          showToast(
-            useCloudStore.getState().lastError || `Could not load plan "${requestedPlanId}".`,
-            'warning'
-          );
-        }
-      });
+    if (requestedPlanId) {
+      if (hydratedPlanRef.current !== requestedPlanId) {
+        hydratedPlanRef.current = requestedPlanId;
+        void hydratePlanFromCloud(requestedPlanId).then((ok) => {
+          const { showToast } = useVenueStore.getState();
+          if (ok) {
+            const viewOnly = useCloudStore.getState().isViewOnly;
+            showToast(
+              viewOnly
+                ? `Loaded shared plan "${requestedPlanId}" in View-Only mode.`
+                : `Loaded plan "${requestedPlanId}" from DynamoDB.`,
+              'info'
+            );
+          } else {
+            showToast(
+              useCloudStore.getState().lastError || `Could not load plan "${requestedPlanId}".`,
+              'warning'
+            );
+          }
+        });
+      }
       return;
     }
 

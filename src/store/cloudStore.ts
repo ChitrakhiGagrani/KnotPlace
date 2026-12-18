@@ -1,8 +1,11 @@
 import { create } from 'zustand';
 import {
   CloudRsvpResponse,
+  forkCloudPlan,
   getConfiguredAwsEndpoint,
+  hasEditTokenForPlan,
   loadCloudPlan,
+  RsvpWorkflowStage,
   saveCloudPlan,
   SaveCloudPlanResponse,
   setCustomAwsEndpoint,
@@ -17,6 +20,11 @@ export type CloudSyncStatus = 'local' | 'ready' | 'syncing' | 'synced' | 'error'
 interface CloudStoreState {
   apiEndpoint: string | null;
   planId: string | null;
+  planVersion: number | null;
+  isViewOnly: boolean;
+  isRsvpRunning: boolean;
+  rsvpStage: RsvpWorkflowStage | null;
+  rsvpAbortController: AbortController | null;
   lastSavedAt: string | null;
   lastExecutionArn: string | null;
   lastExecutionMs: number | null;
@@ -27,11 +35,13 @@ interface CloudStoreState {
   refreshEndpoint: () => void;
   setEndpoint: (url: string | null) => void;
   saveCurrentPlanToCloud: () => Promise<SaveCloudPlanResponse | null>;
+  forkCurrentPlanToCloud: () => Promise<SaveCloudPlanResponse | null>;
   hydratePlanFromCloud: (planId: string) => Promise<boolean>;
   runCloudRsvpRepair: (input: {
     rawText: string;
     entries: ParsedRsvpEntry[];
   }) => Promise<CloudRsvpResponse | null>;
+  cancelCloudRsvpRepair: () => void;
 }
 
 function deriveInitialStatus(endpoint: string | null): CloudSyncStatus {
@@ -43,6 +53,11 @@ const initialEndpoint = getConfiguredAwsEndpoint();
 export const useCloudStore = create<CloudStoreState>((set, get) => ({
   apiEndpoint: initialEndpoint,
   planId: null,
+  planVersion: null,
+  isViewOnly: false,
+  isRsvpRunning: false,
+  rsvpStage: null,
+  rsvpAbortController: null,
   lastSavedAt: null,
   lastExecutionArn: null,
   lastExecutionMs: null,
@@ -70,11 +85,27 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
   },
 
   saveCurrentPlanToCloud: async () => {
+    if (get().isRsvpRunning) {
+      set({
+        lastError: 'Wait for active Step Functions RSVP repair to finish before saving.',
+      });
+      return null;
+    }
+
     const endpoint = get().apiEndpoint ?? getConfiguredAwsEndpoint();
     if (!endpoint) {
       set({
         syncStatus: 'local',
         lastError: 'Configure AWS API Gateway URL (or start LocalStack) first.',
+      });
+      return null;
+    }
+
+    const currentPlanId = get().planId;
+    if (currentPlanId && get().isViewOnly) {
+      set({
+        syncStatus: 'error',
+        lastError: 'Shared View-Only plan: click "Save as My Copy" to fork before saving edits.',
       });
       return null;
     }
@@ -86,7 +117,8 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
     try {
       const res = await saveCloudPlan(
         {
-          planId: get().planId,
+          planId: currentPlanId,
+          expectedVersion: currentPlanId ? get().planVersion : undefined,
           venue: venueState.venue,
           thermalConfig: venueState.thermalConfig,
           guests: guestState.guests,
@@ -104,14 +136,70 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
       set({
         apiEndpoint: endpoint,
         planId: res.planId,
+        planVersion: res.version ?? 1,
+        isViewOnly: !hasEditTokenForPlan(res.planId),
         lastSavedAt: res.updatedAt,
-        cloudBackend: res.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
+        cloudBackend:
+          res.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
         syncStatus: 'synced',
         lastError: null,
       });
       return res;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save plan to cloud.';
+      set({ syncStatus: 'error', lastError: message });
+      return null;
+    }
+  },
+
+  forkCurrentPlanToCloud: async () => {
+    if (get().isRsvpRunning) {
+      return null;
+    }
+    const endpoint = get().apiEndpoint ?? getConfiguredAwsEndpoint();
+    if (!endpoint) {
+      set({
+        syncStatus: 'local',
+        lastError: 'Configure AWS API Gateway URL (or start LocalStack) first.',
+      });
+      return null;
+    }
+
+    const venueState = useVenueStore.getState();
+    const guestState = useGuestStore.getState();
+
+    set({ syncStatus: 'syncing', lastError: null });
+    try {
+      const res = await forkCloudPlan(
+        {
+          venue: venueState.venue,
+          thermalConfig: venueState.thermalConfig,
+          guests: guestState.guests,
+          groups: guestState.groups,
+          assignments: guestState.assignments,
+          unassignedGuestIds: guestState.unassignedGuestIds,
+          weights: guestState.weights,
+          lastResult: guestState.lastResult,
+          lastRepairDiff: guestState.lastRepairDiff,
+          lastExecutionArn: get().lastExecutionArn,
+        },
+        endpoint
+      );
+
+      set({
+        apiEndpoint: endpoint,
+        planId: res.planId,
+        planVersion: res.version ?? 1,
+        isViewOnly: false,
+        lastSavedAt: res.updatedAt,
+        cloudBackend:
+          res.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
+        syncStatus: 'synced',
+        lastError: null,
+      });
+      return res;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to fork plan copy.';
       set({ syncStatus: 'error', lastError: message });
       return null;
     }
@@ -145,9 +233,12 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
       set({
         apiEndpoint: endpoint,
         planId: snap.planId,
+        planVersion: snap.version ?? 1,
+        isViewOnly: !hasEditTokenForPlan(snap.planId),
         lastSavedAt: snap.updatedAt,
         lastExecutionArn: snap.lastExecutionArn ?? null,
-        cloudBackend: snap.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
+        cloudBackend:
+          snap.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
         syncStatus: 'synced',
         lastError: null,
       });
@@ -160,6 +251,8 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
   },
 
   runCloudRsvpRepair: async ({ rawText, entries }) => {
+    if (get().isRsvpRunning) return null;
+
     const endpoint = get().apiEndpoint ?? getConfiguredAwsEndpoint();
     if (!endpoint) {
       set({
@@ -169,49 +262,105 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
       return null;
     }
 
+    const currentPlanId = get().planId;
+    if (currentPlanId && get().isViewOnly) {
+      set({
+        syncStatus: 'error',
+        lastError: 'Shared View-Only plan: click "Save as My Copy" in TopBar before cloud repair.',
+      });
+      return null;
+    }
+
     const venueState = useVenueStore.getState();
     const guestState = useGuestStore.getState();
+    const controller = new AbortController();
 
-    set({ syncStatus: 'syncing', lastError: null });
+    set({
+      syncStatus: 'syncing',
+      isRsvpRunning: true,
+      rsvpStage: 'Starting Workflow',
+      rsvpAbortController: controller,
+      lastError: null,
+    });
+
     try {
       const res = await triggerCloudRsvpWorkflow(
         {
-          planId: get().planId,
-          rawText,
+          planId: currentPlanId,
+          rawRsvpText: rawText,
           entries,
-          snapshot: {
-            planId: get().planId,
-            venue: venueState.venue,
-            thermalConfig: venueState.thermalConfig,
-            guests: guestState.guests,
-            groups: guestState.groups,
-            assignments: guestState.assignments,
-            unassignedGuestIds: guestState.unassignedGuestIds,
-            weights: guestState.weights,
-            lastResult: guestState.lastResult,
-            lastRepairDiff: guestState.lastRepairDiff,
-          },
+          expectedVersion: currentPlanId ? get().planVersion : undefined,
+          snapshot: currentPlanId
+            ? undefined
+            : {
+                venue: venueState.venue,
+                thermalConfig: venueState.thermalConfig,
+                guests: guestState.guests,
+                groups: guestState.groups,
+                assignments: guestState.assignments,
+                unassignedGuestIds: guestState.unassignedGuestIds,
+                weights: guestState.weights,
+                lastResult: guestState.lastResult,
+                lastRepairDiff: guestState.lastRepairDiff,
+              },
         },
-        endpoint
+        endpoint,
+        {
+          signal: controller.signal,
+          onStageChange: (stage) => set({ rsvpStage: stage }),
+        }
       );
 
-      useGuestStore.getState().applyCloudRepairResult({
-        groups: res.groups,
-        guests: res.guests,
-        assignments: res.assignments,
-        unassignedGuestIds: res.unassignedGuestIds,
-        result: res.result,
-        repairDiff: res.repairDiff,
-        layout: res.venue ?? venueState.venue,
-      });
+      if (res.noChanges) {
+        set({
+          apiEndpoint: endpoint,
+          planId: res.planId,
+          planVersion: res.version,
+          isViewOnly: !hasEditTokenForPlan(res.planId),
+          lastExecutionArn: res.executionArn,
+          lastExecutionMs: res.durationMs,
+          isRsvpRunning: false,
+          rsvpStage: null,
+          rsvpAbortController: null,
+          syncStatus: 'synced',
+          lastError: null,
+        });
+        return res;
+      }
+
+      if (res.result && res.repairDiff) {
+        useGuestStore.getState().applyCloudRepairResult({
+          groups: res.groups,
+          guests: res.guests,
+          assignments: res.assignments,
+          unassignedGuestIds: res.unassignedGuestIds,
+          result: res.result,
+          repairDiff: res.repairDiff,
+          layout: res.venue ?? venueState.venue,
+        });
+      } else {
+        useGuestStore.getState().importGuestState({
+          guests: res.guests,
+          groups: res.groups,
+          assignments: res.assignments,
+          unassignedGuestIds: res.unassignedGuestIds,
+          tables: (res.venue ?? venueState.venue).tables,
+        });
+      }
 
       set({
         apiEndpoint: endpoint,
         planId: res.planId,
+        planVersion: res.version,
+        isViewOnly: !hasEditTokenForPlan(res.planId),
         lastSavedAt: res.updatedAt,
         lastExecutionArn: res.executionArn,
         lastExecutionMs: res.durationMs,
-        cloudBackend: res.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
+        cloudBackend:
+          res.cloudBackend ?? (endpoint.includes('localhost:4566') ? 'localstack' : 'aws'),
+        isRsvpRunning: false,
+        rsvpStage: null,
+        rsvpAbortController: null,
         syncStatus: 'synced',
         lastError: null,
       });
@@ -220,8 +369,27 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Step Functions RSVP workflow failed.';
-      set({ syncStatus: 'error', lastError: message });
+      set({
+        syncStatus: 'error',
+        isRsvpRunning: false,
+        rsvpStage: null,
+        rsvpAbortController: null,
+        lastError: message,
+      });
       return null;
     }
+  },
+
+  cancelCloudRsvpRepair: () => {
+    const controller = get().rsvpAbortController;
+    if (controller) {
+      controller.abort();
+    }
+    set((s) => ({
+      isRsvpRunning: false,
+      rsvpStage: null,
+      rsvpAbortController: null,
+      syncStatus: s.planId ? 'synced' : deriveInitialStatus(s.apiEndpoint),
+    }));
   },
 }));

@@ -1,0 +1,10 @@
+.git
+.aws-sam
+aws/.build
+dist
+public
+*.md
+.env*
+docker-compose.localstack.yml
+amplify.yml
+vercel.json

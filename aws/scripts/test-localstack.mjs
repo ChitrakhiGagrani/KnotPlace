@@ -175,81 +175,188 @@ function buildSmokePayload() {
   };
 }
 
-async function assertJsonFetch(url, options) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function rawJsonFetch(url, options) {
   const res = await fetch(url, options);
   const text = await res.text();
   let json = {};
   try {
-    json = JSON.parse(text);
+    json = text ? JSON.parse(text) : {};
   } catch {
     throw new Error(`Non-JSON response from ${url} (${res.status}): ${text.slice(0, 300)}`);
   }
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} from ${url}: ${JSON.stringify(json)}`);
+  return { status: res.status, ok: res.ok, json };
+}
+
+async function assertJsonFetch(url, options, expectedStatus) {
+  const { status, ok, json } = await rawJsonFetch(url, options);
+  if (expectedStatus !== undefined && status !== expectedStatus) {
+    throw new Error(
+      `Expected HTTP ${expectedStatus} from ${url}, got ${status}: ${JSON.stringify(json)}`
+    );
   }
-  return json;
+  if (expectedStatus === undefined && !ok) {
+    throw new Error(`HTTP ${status} from ${url}: ${JSON.stringify(json)}`);
+  }
+  return { status, json };
+}
+
+async function pollExecution(apiUrl, executionId, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const { json } = await assertJsonFetch(
+      `${apiUrl}/rsvp/${encodeURIComponent(executionId)}`,
+      { method: 'GET' },
+      200
+    );
+    if (json.status === 'SUCCEEDED') return json;
+    if (json.status === 'FAILED' || json.status === 'TIMED_OUT' || json.status === 'ABORTED') {
+      throw new Error(`Execution ${executionId} ended with ${json.status}: ${json.error}`);
+    }
+    await sleep(300);
+  }
+  throw new Error(`Timed out polling GET /rsvp/${executionId}`);
 }
 
 async function main() {
   const apiUrl = resolveApiUrl();
   console.log(`[test:localstack] Testing API Gateway at ${apiUrl}`);
+  const payload = buildSmokePayload();
 
-  // 1. POST /plans -> Save plan in DynamoDB via Lambda
-  const saveRes = await assertJsonFetch(`${apiUrl}/plans`, {
+  // 1. POST /plans -> returns planId, editToken, version: 1, and Unix-seconds expiresAt
+  const { json: saveRes } = await assertJsonFetch(`${apiUrl}/plans`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildSmokePayload()),
+    body: JSON.stringify(payload),
   });
 
-  if (!saveRes.planId) {
-    throw new Error(`Expected planId from POST /plans, got ${JSON.stringify(saveRes)}`);
+  if (
+    !saveRes.planId ||
+    !saveRes.editToken ||
+    saveRes.version !== 1 ||
+    typeof saveRes.expiresAt !== 'number' ||
+    saveRes.expiresAt < 1_700_000_000 ||
+    saveRes.expiresAt > 10_000_000_000
+  ) {
+    throw new Error(`Unexpected POST /plans response: ${JSON.stringify(saveRes)}`);
   }
-  console.log(`[1/4] POST /plans OK -> planId=${saveRes.planId}`);
+  console.log(
+    `[1/6] POST /plans OK -> planId=${saveRes.planId}, version=${saveRes.version}, expiresAt=${saveRes.expiresAt} (Unix seconds)`
+  );
 
-  // 2. GET /plans/{planId} -> Load back from DynamoDB
-  const loaded = await assertJsonFetch(`${apiUrl}/plans/${encodeURIComponent(saveRes.planId)}`, {
-    method: 'GET',
-  });
+  // 2. GET /plans/{planId} -> reloads cleanly and never exposes editTokenHash
+  const { json: loaded } = await assertJsonFetch(
+    `${apiUrl}/plans/${encodeURIComponent(saveRes.planId)}`,
+    { method: 'GET' },
+    200
+  );
   if (loaded.guests?.length !== 4 || loaded.venue?.tables?.length !== 3) {
     throw new Error('GET /plans/{planId} returned unexpected counts.');
   }
+  if ('editTokenHash' in loaded) {
+    throw new Error('SECURITY VIOLATION: GET /plans/{planId} exposed editTokenHash!');
+  }
   console.log(
-    `[2/4] GET /plans/${saveRes.planId} OK -> ${loaded.guests.length} guests across ${loaded.venue.tables.length} tables`
+    `[2/6] GET /plans/${saveRes.planId} OK -> ${loaded.guests.length} guests, editTokenHash stripped`
   );
 
-  // 3. POST /rsvp -> Run Step Functions workflow (ParseAndValidateRsvp -> ThermalRepairAndPersist)
-  const rsvpRes = await assertJsonFetch(`${apiUrl}/rsvp`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      planId: saveRes.planId,
-      rawText: 'Kulkarni Uncle family 4 guests, 1 wheelchair, 1 elderly, separate from Gupta',
-    }),
-  });
+  // 3. PUT /plans/{planId} without X-Edit-Token -> returns 403
+  await assertJsonFetch(
+    `${apiUrl}/plans/${encodeURIComponent(saveRes.planId)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, expectedVersion: 1 }),
+    },
+    403
+  );
+  console.log('[3/6] PUT /plans/{planId} without X-Edit-Token -> 403 Forbidden OK');
 
-  if (rsvpRes.stateMachineStatus !== 'SUCCEEDED' || !rsvpRes.executionArn) {
-    throw new Error(`Step Functions execution did not succeed: ${JSON.stringify(rsvpRes)}`);
-  }
-  if (rsvpRes.guests?.length !== 8 || rsvpRes.unassignedGuestIds?.length !== 0) {
+  // 4. PUT /plans/{planId} with stale version -> returns 409
+  await assertJsonFetch(
+    `${apiUrl}/plans/${encodeURIComponent(saveRes.planId)}`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Edit-Token': saveRes.editToken,
+      },
+      body: JSON.stringify({ ...payload, expectedVersion: 999 }),
+    },
+    409
+  );
+  console.log('[4/6] PUT /plans/{planId} with stale version -> 409 Conflict OK');
+
+  // 5. POST /rsvp with empty/unparseable text -> 202 -> poll GET /rsvp/{executionId} -> Choice NO_CHANGES
+  const { json: emptyAccepted } = await assertJsonFetch(
+    `${apiUrl}/rsvp`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Edit-Token': saveRes.editToken,
+      },
+      body: JSON.stringify({
+        planId: saveRes.planId,
+        rawText: '   ',
+        expectedVersion: 1,
+      }),
+    },
+    202
+  );
+  const emptyTerminal = await pollExecution(apiUrl, emptyAccepted.executionId);
+  if (emptyTerminal.output?.status !== 'NO_CHANGES') {
     throw new Error(
-      `Expected all 8 guests seated after Step Functions repair, got ${rsvpRes.guests?.length} guests, unassigned=${rsvpRes.unassignedGuestIds?.length}`
+      `Expected Choice short-circuit NO_CHANGES, got: ${JSON.stringify(emptyTerminal)}`
     );
   }
   console.log(
-    `[3/4] POST /rsvp Step Functions OK -> arn=${rsvpRes.executionArn}, duration=${rsvpRes.durationMs}ms, stability=${rsvpRes.repairDiff?.stabilityPct}%, hardViolations=${rsvpRes.result?.hardViolations}`
+    `[5/6] POST /rsvp empty -> 202 -> Choice short-circuit NO_CHANGES OK (${emptyTerminal.durationMs}ms)`
   );
 
-  // 4. Re-verify DynamoDB persisted the Step Functions repaired plan
-  const reloaded = await assertJsonFetch(`${apiUrl}/plans/${encodeURIComponent(saveRes.planId)}`, {
-    method: 'GET',
-  });
-  if (reloaded.guests?.length !== 8) {
-    throw new Error('DynamoDB did not persist the Step Functions RSVP update.');
+  // 6. POST /rsvp with Kulkarni Uncle family -> 202 -> poll GET /rsvp/{executionId} -> SUCCEEDED, hardViolations === 0, incremented version
+  const { json: rsvpAccepted } = await assertJsonFetch(
+    `${apiUrl}/rsvp`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Edit-Token': saveRes.editToken,
+      },
+      body: JSON.stringify({
+        planId: saveRes.planId,
+        rawText: 'Kulkarni Uncle family 4 guests, 1 wheelchair, 1 elderly, separate from Gupta',
+        expectedVersion: 1,
+      }),
+    },
+    202
+  );
+  const rsvpTerminal = await pollExecution(apiUrl, rsvpAccepted.executionId);
+  if (rsvpTerminal.output?.hardViolations !== 0 || rsvpTerminal.output?.status !== 'REPAIRED') {
+    throw new Error(`Expected REPAIRED with hardViolations=0, got: ${JSON.stringify(rsvpTerminal)}`);
+  }
+
+  const { json: reloaded } = await assertJsonFetch(
+    `${apiUrl}/plans/${encodeURIComponent(saveRes.planId)}`,
+    { method: 'GET' },
+    200
+  );
+  if (
+    reloaded.guests?.length !== 8 ||
+    reloaded.unassignedGuestIds?.length !== 0 ||
+    !(reloaded.version > saveRes.version)
+  ) {
+    throw new Error(
+      `DynamoDB reload mismatch: guests=${reloaded.guests?.length}, unassigned=${reloaded.unassignedGuestIds?.length}, version=${reloaded.version}`
+    );
   }
   console.log(
-    `[4/4] DynamoDB persistence verified -> ${reloaded.guests.length} total guests saved.`
+    `[6/6] POST /rsvp -> 202 -> SUCCEEDED (arn=${rsvpTerminal.executionArn}, hardViolations=0, version=${reloaded.version}, guests=${reloaded.guests.length})`
   );
-  console.log('\nAll LocalStack AWS integration checks passed!');
+  console.log('\nAll 6/6 LocalStack AWS hardening checks passed!');
 }
 
 main().catch((err) => {

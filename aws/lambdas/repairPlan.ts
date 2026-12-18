@@ -1,18 +1,35 @@
 import { lintSeatingLayout } from '../../src/engine/conflictLinter';
 import { computeRepairDiffSummary } from '../../src/engine/repairDiff';
 import { solveSeating } from '../../src/engine/solverCore';
-import type { ParsedWorkflowState } from './parseRsvp';
-import { isLocalStackRuntime, savePlanRecord, StoredPlanRecord } from './shared';
+import type { ParseRsvpStepOutput } from './parseRsvp';
+import {
+  computeTtlSeconds,
+  isLocalStackRuntime,
+  loadPlanRecord,
+  logEvent,
+  savePlanRecordWithLock,
+  StoredPlanRecord,
+} from './shared';
 
 /**
- * AWS Step Functions State 2 (`ThermalRepairAndPersist`):
- * Evaluates thermal/draught/rivalry/wheelchair constraints, executes localized
- * stability-preserving repair (`stabilityPenaltyPerGuest: 50`), computes the
- * relocation diff, and persists the repaired seating plan to DynamoDB.
+ * AWS Step Functions State 2 (`ThermalRepairAndPersist`) — Claim-Check Pattern:
+ * Reads the latest plan from DynamoDB, runs `lintSeatingLayout` + `solveSeating`
+ * (`stabilityPenaltyPerGuest: 50`) + `computeRepairDiffSummary`, persists the repaired
+ * plan back to DynamoDB with optimistic locking, and emits compact metrics.
  */
-export async function handler(state: ParsedWorkflowState) {
+export async function handler(input: ParseRsvpStepOutput) {
+  const startedAt = Date.now();
+  const planId = typeof input.planId === 'string' ? input.planId.trim() : '';
+  if (!planId) {
+    throw new Error('ThermalRepairAndPersist requires a valid planId.');
+  }
+
+  const existing = await loadPlanRecord(planId);
+  if (!existing) {
+    throw new Error(`Plan "${planId}" was not found in DynamoDB.`);
+  }
+
   const {
-    planId,
     venue,
     thermalConfig,
     groups,
@@ -20,10 +37,7 @@ export async function handler(state: ParsedWorkflowState) {
     assignments: prevAssignments,
     unassignedGuestIds: prevUnassigned,
     weights,
-    addedGroupIds,
-    addedGroupNames,
-    parsedEntriesCount,
-  } = state;
+  } = existing;
 
   const lintBefore = lintSeatingLayout({
     layout: venue,
@@ -72,41 +86,48 @@ export async function handler(state: ParsedWorkflowState) {
     violationsAfter: solved.result.hardViolations,
   });
 
+  const currentVersion = existing.version ?? 1;
+  const expectedVersion =
+    typeof input.expectedVersion === 'number' ? input.expectedVersion : currentVersion;
+  const nextVersion = currentVersion + 1;
   const updatedAt = new Date().toISOString();
-  const expiresAt = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+  const expiresAt = computeTtlSeconds();
 
   const record: StoredPlanRecord = {
-    planId,
+    ...existing,
+    version: nextVersion,
     updatedAt,
     expiresAt,
-    venue,
-    thermalConfig,
-    guests,
-    groups,
     assignments: solved.assignments,
     unassignedGuestIds: solved.unassignedGuestIds,
-    weights,
     lastResult: solved.result,
     lastRepairDiff: repairDiff,
   };
 
-  await savePlanRecord(record);
+  await savePlanRecordWithLock(record, expectedVersion);
+
+  const durationMs = Date.now() - startedAt;
+  logEvent({
+    event: 'rsvp_repair',
+    planId,
+    durationMs,
+    status: 'REPAIRED',
+    hardViolations: solved.result.hardViolations,
+    version: nextVersion,
+  });
 
   return {
     planId,
+    status: 'REPAIRED',
+    version: nextVersion,
     updatedAt,
     sharePath: `/studio?planId=${encodeURIComponent(planId)}`,
     cloudBackend: isLocalStackRuntime() ? 'localstack' : 'aws',
-    parsedEntriesCount,
-    addedGroupIds,
-    addedGroupNames,
+    validEntries: input.validEntries ?? 0,
+    addedGuestsCount: input.addedGuestsCount ?? 0,
+    newRivalriesCount: input.newRivalriesCount ?? 0,
+    hardViolations: solved.result.hardViolations,
     result: solved.result,
     repairDiff,
-    groups,
-    guests,
-    assignments: solved.assignments,
-    unassignedGuestIds: solved.unassignedGuestIds,
-    venue,
-    thermalConfig,
   };
 }

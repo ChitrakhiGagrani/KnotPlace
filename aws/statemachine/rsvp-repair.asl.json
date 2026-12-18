@@ -1,5 +1,5 @@
 {
-  "Comment": "KnotPlace Winter Wedding Last-Minute RSVP & Surgical Repair Pipeline",
+  "Comment": "KnotPlace Winter Wedding Last-Minute RSVP & Surgical Repair Pipeline (Claim-Check + Choice + Catch)",
   "StartAt": "ParseAndValidateRsvp",
   "States": {
     "ParseAndValidateRsvp": {
@@ -13,7 +13,36 @@
           "BackoffRate": 2
         }
       ],
-      "Next": "ThermalRepairAndPersist"
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.errorInfo",
+          "Next": "WorkflowFailed"
+        }
+      ],
+      "Next": "CheckValidRsvpEntries"
+    },
+    "CheckValidRsvpEntries": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.validEntries",
+          "NumericGreaterThan": 0,
+          "Next": "ThermalRepairAndPersist"
+        }
+      ],
+      "Default": "NoValidRsvpChanges"
+    },
+    "NoValidRsvpChanges": {
+      "Type": "Pass",
+      "Parameters": {
+        "planId.$": "$.planId",
+        "status": "NO_CHANGES",
+        "validEntries.$": "$.validEntries",
+        "skippedLines.$": "$.skippedLines",
+        "message": "No valid RSVP updates found"
+      },
+      "End": true
     },
     "ThermalRepairAndPersist": {
       "Type": "Task",
@@ -26,6 +55,22 @@
           "BackoffRate": 2
         }
       ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.errorInfo",
+          "Next": "WorkflowFailed"
+        }
+      ],
+      "End": true
+    },
+    "WorkflowFailed": {
+      "Type": "Pass",
+      "Parameters": {
+        "planId.$": "$.planId",
+        "status": "FAILED",
+        "errorInfo.$": "$.errorInfo"
+      },
       "End": true
     }
   }

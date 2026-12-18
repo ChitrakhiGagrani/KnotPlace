@@ -2,28 +2,34 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
   KnotPlace (Shaadi Seating Solver) serverless backend:
-  API Gateway REST API + DynamoDB KnotPlacePlans + 4 Node.js Lambdas + AWS Step Functions RSVP workflow.
+  API Gateway REST API + DynamoDB KnotPlacePlans + 4 Node.js 22 Lambdas + AWS Step Functions RSVP workflow.
 
 Globals:
   Function:
-    Runtime: nodejs20.x
+    Runtime: nodejs22.x
     Architectures:
       - x86_64
     Timeout: 30
     MemorySize: 512
+    Tracing: Active
     Environment:
       Variables:
         PLANS_TABLE_NAME: !Ref PlansTable
+        CORS_ALLOWED_ORIGIN: !Ref CorsAllowedOrigin
   Api:
     Cors:
       AllowMethods: "'GET,POST,PUT,OPTIONS'"
-      AllowHeaders: "'Content-Type,Authorization,X-Amz-Date,X-Api-Key'"
-      AllowOrigin: "'*'"
+      AllowHeaders: "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Edit-Token'"
+      AllowOrigin: !Sub "'${CorsAllowedOrigin}'"
 
 Parameters:
   StageName:
     Type: String
     Default: prod
+  CorsAllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: Allowed CORS origin for API Gateway (set to your Amplify URL in production)
 
 Resources:
   PlansTable:
@@ -45,12 +51,31 @@ Resources:
     Type: AWS::Serverless::Api
     Properties:
       StageName: !Ref StageName
+      TracingEnabled: true
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CorsAllowedOrigin}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Edit-Token'"
+              Access-Control-Allow-Methods: "'GET,POST,PUT,OPTIONS'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CorsAllowedOrigin}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Edit-Token'"
+              Access-Control-Allow-Methods: "'GET,POST,PUT,OPTIONS'"
 
   PlansFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: knotplace-plans
-      CodeUri: lambdas/
+      CodeUri: ..
       Handler: plans.handler
       Policies:
         - DynamoDBCrudPolicy:
@@ -81,16 +106,16 @@ Resources:
         Target: es2022
         Format: cjs
         EntryPoints:
-          - plans.ts
+          - aws/lambdas/plans.ts
 
   ParseRsvpFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: knotplace-parse-rsvp
-      CodeUri: lambdas/
+      CodeUri: ..
       Handler: parseRsvp.handler
       Policies:
-        - DynamoDBReadPolicy:
+        - DynamoDBCrudPolicy:
             TableName: !Ref PlansTable
     Metadata:
       BuildMethod: esbuild
@@ -99,13 +124,13 @@ Resources:
         Target: es2022
         Format: cjs
         EntryPoints:
-          - parseRsvp.ts
+          - aws/lambdas/parseRsvp.ts
 
   RepairPlanFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: knotplace-repair-plan
-      CodeUri: lambdas/
+      CodeUri: ..
       Handler: repairPlan.handler
       MemorySize: 1024
       Policies:
@@ -118,7 +143,7 @@ Resources:
         Target: es2022
         Format: cjs
         EntryPoints:
-          - repairPlan.ts
+          - aws/lambdas/repairPlan.ts
 
   RsvpRepairStateMachine:
     Type: AWS::Serverless::StateMachine
@@ -129,7 +154,10 @@ Resources:
       DefinitionSubstitutions:
         ParseRsvpFunctionArn: !GetAtt ParseRsvpFunction.Arn
         RepairPlanFunctionArn: !GetAtt RepairPlanFunction.Arn
+      Tracing:
+        Enabled: true
       Policies:
+        - AWSXRayDaemonWriteAccess
         - LambdaInvokePolicy:
             FunctionName: !Ref ParseRsvpFunction
         - LambdaInvokePolicy:
@@ -139,14 +167,21 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: knotplace-rsvp-trigger
-      CodeUri: lambdas/
+      CodeUri: ..
       Handler: rsvpTrigger.handler
       Environment:
         Variables:
           RSVP_STATE_MACHINE_ARN: !Ref RsvpRepairStateMachine
       Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PlansTable
         - StepFunctionsExecutionPolicy:
             StateMachineName: !GetAtt RsvpRepairStateMachine.Name
+        - Statement:
+            - Effect: Allow
+              Action:
+                - states:DescribeExecution
+              Resource: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${RsvpRepairStateMachine.Name}:*'
       Events:
         TriggerRsvpRepair:
           Type: Api
@@ -154,6 +189,12 @@ Resources:
             RestApiId: !Ref KnotPlaceApi
             Path: /rsvp
             Method: POST
+        GetRsvpStatus:
+          Type: Api
+          Properties:
+            RestApiId: !Ref KnotPlaceApi
+            Path: /rsvp/{executionId}
+            Method: GET
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -161,7 +202,7 @@ Resources:
         Target: es2022
         Format: cjs
         EntryPoints:
-          - rsvpTrigger.ts
+          - aws/lambdas/rsvpTrigger.ts
 
 Outputs:
   ApiUrl:

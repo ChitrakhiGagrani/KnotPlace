@@ -7,7 +7,13 @@ import { hydrateWorkspaceFromStorage, initWorkspacePersistence } from './store/p
 
 const StudioApp = lazy(() => import('./App'));
 
-hydrateWorkspaceFromStorage();
+// Hydration precedence: if ?planId= is present in the URL, DynamoDB owns initial state
+// and localStorage must not overwrite it.
+const initialSearchParams =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+if (!initialSearchParams?.get('planId')) {
+  hydrateWorkspaceFromStorage();
+}
 initWorkspacePersistence();
 
 createRoot(document.getElementById('root')!).render(

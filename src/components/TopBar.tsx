@@ -9,7 +9,9 @@ import {
   Cloud,
   Columns2,
   Copy,
+  CopyPlus,
   Download,
+  Eye,
   FileJson,
   FileSpreadsheet,
   Flame,
@@ -90,6 +92,10 @@ export const TopBar: React.FC = () => {
 
   const apiEndpoint = useCloudStore((s) => s.apiEndpoint);
   const cloudPlanId = useCloudStore((s) => s.planId);
+  const cloudPlanVersion = useCloudStore((s) => s.planVersion);
+  const isCloudViewOnly = useCloudStore((s) => s.isViewOnly);
+  const isRsvpRunning = useCloudStore((s) => s.isRsvpRunning);
+  const rsvpStage = useCloudStore((s) => s.rsvpStage);
   const cloudSyncStatus = useCloudStore((s) => s.syncStatus);
   const cloudBackend = useCloudStore((s) => s.cloudBackend);
   const lastExecutionArn = useCloudStore((s) => s.lastExecutionArn);
@@ -97,6 +103,7 @@ export const TopBar: React.FC = () => {
   const cloudError = useCloudStore((s) => s.lastError);
   const setCloudEndpoint = useCloudStore((s) => s.setEndpoint);
   const saveCurrentPlanToCloud = useCloudStore((s) => s.saveCurrentPlanToCloud);
+  const forkCurrentPlanToCloud = useCloudStore((s) => s.forkCurrentPlanToCloud);
 
   useEffect(() => {
     setEndpointDraft(apiEndpoint ?? '');
@@ -622,7 +629,9 @@ export const TopBar: React.FC = () => {
             }}
             title={
               cloudPlanId
-                ? `Cloud synced (${cloudBackend === 'localstack' ? 'LocalStack' : 'AWS'}) • Plan ${cloudPlanId}`
+                ? `Cloud ${isCloudViewOnly ? 'view-only' : 'synced'} (${
+                    cloudBackend === 'localstack' ? 'LocalStack' : 'AWS'
+                  }) • Plan ${cloudPlanId}`
                 : apiEndpoint
                 ? `AWS / LocalStack endpoint connected (${apiEndpoint})`
                 : 'Local Browser Mode — Click to connect LocalStack or AWS API Gateway'
@@ -630,6 +639,8 @@ export const TopBar: React.FC = () => {
             className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               cloudSyncStatus === 'error'
                 ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                : cloudPlanId && isCloudViewOnly
+                ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
                 : cloudSyncStatus === 'synced'
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
                 : cloudSyncStatus === 'ready'
@@ -637,16 +648,22 @@ export const TopBar: React.FC = () => {
                 : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
             }`}
           >
-            {cloudSyncStatus === 'syncing' ? (
+            {cloudSyncStatus === 'syncing' || isRsvpRunning ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : cloudPlanId && isCloudViewOnly ? (
+              <Eye className="w-3.5 h-3.5 shrink-0" />
             ) : (
               <Cloud className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="hidden min-[1360px]:inline font-mono text-[10.5px]">
-              {cloudSyncStatus === 'syncing'
+              {isRsvpRunning
+                ? rsvpStage || 'Repairing...'
+                : cloudSyncStatus === 'syncing'
                 ? 'Syncing...'
                 : cloudPlanId
-                ? cloudPlanId
+                ? isCloudViewOnly
+                  ? `${cloudPlanId} (View)`
+                  : cloudPlanId
                 : cloudSyncStatus === 'ready'
                 ? cloudBackend === 'localstack'
                   ? 'LocalStack'
@@ -672,15 +689,19 @@ export const TopBar: React.FC = () => {
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    cloudSyncStatus === 'synced'
+                    cloudPlanId && isCloudViewOnly
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                      : cloudSyncStatus === 'synced'
                       ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                       : apiEndpoint
                       ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
                       : 'bg-white/[0.06] border-white/[0.1] text-zinc-400'
                   }`}
                 >
-                  {cloudSyncStatus === 'synced'
-                    ? 'DynamoDB Synced'
+                  {cloudPlanId && isCloudViewOnly
+                    ? 'Shared View-Only'
+                    : cloudSyncStatus === 'synced'
+                    ? `Synced${cloudPlanVersion ? ` v${cloudPlanVersion}` : ''}`
                     : apiEndpoint
                     ? 'API Connected'
                     : 'Local Mode'}
@@ -723,26 +744,64 @@ export const TopBar: React.FC = () => {
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={!apiEndpoint || cloudSyncStatus === 'syncing'}
-                onClick={async () => {
-                  const res = await saveCurrentPlanToCloud();
-                  if (!res) return;
-                  try {
-                    await navigator.clipboard.writeText(res.shareUrl);
-                    setCopiedLink(true);
-                    setTimeout(() => setCopiedLink(false), 2000);
-                  } catch {
-                    // clipboard optional
-                  }
-                  showToast(`Saved plan ${res.planId} to DynamoDB & copied share link.`, 'info');
-                }}
-                className="w-full py-2 px-3 rounded-lg bg-[#E5B869] hover:bg-[#d8a754] text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                {cloudPlanId ? 'Update Cloud Plan & Copy Link' : 'Save to DynamoDB & Copy Share Link'}
-              </button>
+              {cloudPlanId && isCloudViewOnly ? (
+                <div className="space-y-2">
+                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-amber-200">
+                    Read-only shared plan (no edit token in this browser). Fork it to save edits or run Step Functions repair.
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!apiEndpoint || cloudSyncStatus === 'syncing' || isRsvpRunning}
+                    onClick={async () => {
+                      const res = await forkCurrentPlanToCloud();
+                      if (!res) return;
+                      if (typeof window !== 'undefined') {
+                        window.history.replaceState(null, '', res.sharePath);
+                      }
+                      try {
+                        await navigator.clipboard.writeText(res.shareUrl);
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 2000);
+                      } catch {
+                        // clipboard optional
+                      }
+                      showToast(
+                        `Saved your editable copy (${res.planId}) & copied share link.`,
+                        'info'
+                      );
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-[#E5B869] hover:bg-[#d8a754] text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" />
+                    Save as My Copy (Fork)
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!apiEndpoint || cloudSyncStatus === 'syncing' || isRsvpRunning}
+                  onClick={async () => {
+                    const res = await saveCurrentPlanToCloud();
+                    if (!res) return;
+                    try {
+                      await navigator.clipboard.writeText(res.shareUrl);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    } catch {
+                      // clipboard optional
+                    }
+                    showToast(`Saved plan ${res.planId} (v${res.version}) to DynamoDB & copied share link.`, 'info');
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-[#E5B869] hover:bg-[#d8a754] text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  {isRsvpRunning
+                    ? 'Step Functions Running...'
+                    : cloudPlanId
+                    ? 'Update Cloud Plan & Copy Link'
+                    : 'Save to DynamoDB & Copy Share Link'}
+                </button>
+              )}
 
               {cloudPlanId && (
                 <div className="px-2.5 py-2 rounded-lg bg-[#0B0E14] border border-white/[0.08] flex items-center justify-between gap-2">

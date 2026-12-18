@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { SFNClient } from '@aws-sdk/client-sfn';
 import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
@@ -16,19 +15,47 @@ import {
   normalizeVenueLayout,
   sanitizeGuestBackup,
 } from '../../src/engine/exportUtils';
+import {
+  computeTtlSeconds,
+  createEditToken,
+  createShortPlanId,
+  getHeaderCaseInsensitive,
+  hashEditToken,
+  MAX_RSVP_BYTES,
+  MAX_RSVP_LINES,
+  PLAN_TTL_SECONDS,
+  validateRsvpPayloadSize,
+  verifyEditToken,
+} from './security';
+
+export {
+  computeTtlSeconds,
+  createEditToken,
+  createShortPlanId,
+  getHeaderCaseInsensitive,
+  hashEditToken,
+  MAX_RSVP_BYTES,
+  MAX_RSVP_LINES,
+  PLAN_TTL_SECONDS,
+  validateRsvpPayloadSize,
+  verifyEditToken,
+};
 
 export const PLANS_TABLE_NAME = process.env.PLANS_TABLE_NAME || 'KnotPlacePlans';
 export const RSVP_STATE_MACHINE_ARN = process.env.RSVP_STATE_MACHINE_ARN || '';
+export const CORS_ALLOWED_ORIGIN = process.env.CORS_ALLOWED_ORIGIN || '*';
 
 export const CORS_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Amz-Date,X-Api-Key',
+  'Access-Control-Allow-Origin': CORS_ALLOWED_ORIGIN,
+  'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Edit-Token',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
 };
 
 export interface StoredPlanRecord {
   planId: string;
+  version: number;
+  editTokenHash?: string;
   updatedAt: string;
   expiresAt: number;
   venue: VenueLayout;
@@ -41,6 +68,30 @@ export interface StoredPlanRecord {
   lastResult: SolverResult | null;
   lastRepairDiff: RepairDiffSummary | null;
   lastExecutionArn?: string | null;
+}
+
+export type PublicPlanRecord = Omit<StoredPlanRecord, 'editTokenHash'>;
+
+export function toPublicPlanRecord(record: StoredPlanRecord): PublicPlanRecord {
+  const clone: StoredPlanRecord = { ...record };
+  delete clone.editTokenHash;
+  return clone;
+}
+
+export function logEvent(payload: {
+  event: string;
+  planId?: string;
+  executionId?: string;
+  durationMs?: number;
+  status?: string | number;
+  [key: string]: unknown;
+}): void {
+  console.log(
+    JSON.stringify({
+      ts: new Date().toISOString(),
+      ...payload,
+    })
+  );
 }
 
 export function resolveAwsEndpoint(): string | undefined {
@@ -111,13 +162,9 @@ export function parseJsonBody<T = Record<string, unknown>>(
   }
 }
 
-export function createShortPlanId(): string {
-  return `shaadi-${randomUUID().slice(0, 8)}`;
-}
-
 export function sanitizePlanPayload(raw: Record<string, unknown>): Omit<
   StoredPlanRecord,
-  'planId' | 'updatedAt' | 'expiresAt'
+  'planId' | 'version' | 'editTokenHash' | 'updatedAt' | 'expiresAt'
 > | null {
   const venue = normalizeVenueLayout(raw.venue);
   if (!venue) return null;
@@ -161,6 +208,12 @@ export function sanitizePlanPayload(raw: Record<string, unknown>): Omit<
   };
 }
 
+export function isConditionalCheckFailure(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: string }).name;
+  return name === 'ConditionalCheckFailedException';
+}
+
 export async function loadPlanRecord(planId: string): Promise<StoredPlanRecord | null> {
   const res = await getDocClient().send(
     new GetCommand({
@@ -171,7 +224,33 @@ export async function loadPlanRecord(planId: string): Promise<StoredPlanRecord |
   return (res.Item as StoredPlanRecord | undefined) ?? null;
 }
 
-export async function savePlanRecord(record: StoredPlanRecord): Promise<void> {
+export async function createNewPlanRecord(record: StoredPlanRecord): Promise<void> {
+  await getDocClient().send(
+    new PutCommand({
+      TableName: PLANS_TABLE_NAME,
+      Item: record,
+      ConditionExpression: 'attribute_not_exists(planId)',
+    })
+  );
+}
+
+export async function savePlanRecordWithLock(
+  record: StoredPlanRecord,
+  expectedVersion?: number
+): Promise<void> {
+  if (typeof expectedVersion === 'number') {
+    await getDocClient().send(
+      new PutCommand({
+        TableName: PLANS_TABLE_NAME,
+        Item: record,
+        ConditionExpression: 'attribute_not_exists(planId) OR #v = :expectedVersion',
+        ExpressionAttributeNames: { '#v': 'version' },
+        ExpressionAttributeValues: { ':expectedVersion': expectedVersion },
+      })
+    );
+    return;
+  }
+
   await getDocClient().send(
     new PutCommand({
       TableName: PLANS_TABLE_NAME,

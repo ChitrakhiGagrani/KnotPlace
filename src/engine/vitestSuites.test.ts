@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { VENUE_PRESETS } from '../data/presets';
 import { computeSeatPovPose, GUEST_EYE_HEIGHT_M, SEAT_POV_ORBIT_RADIUS_M } from '../utils/seatPov';
-import { buildCloudShareUrl, normalizeApiBaseUrl } from '../services/awsClient';
+import {
+  buildCloudShareUrl,
+  normalizeApiBaseUrl,
+  pollRsvpExecution,
+  RsvpExecutionStatusResponse,
+  RsvpWorkflowStage,
+} from '../services/awsClient';
+import {
+  computeTtlSeconds,
+  createEditToken,
+  createShortPlanId,
+  hashEditToken,
+  MAX_RSVP_BYTES,
+  MAX_RSVP_LINES,
+  PLAN_TTL_SECONDS,
+  validateRsvpPayloadSize,
+  verifyEditToken,
+} from '../../aws/lambdas/security';
 import { applyRsvpEntriesToState } from './rsvpBatch';
 import { computeRepairDiffSummary } from './repairDiff';
 import { runAllLinterTests } from './conflictLinter.test';
@@ -132,5 +149,96 @@ describe('KnotPlace Unified Engine Test Suites', () => {
     expect(diff.violationsAfter).toBe(0);
     expect(diff.moves).toHaveLength(1);
     expect(diff.moves[0].toTableLabel).toBe(tables[1].label);
+  });
+
+  it('generates and verifies editTokens, shaadi-<12-hex> IDs, Unix-seconds TTL, and RSVP payload bounds', () => {
+    const planId = createShortPlanId();
+    expect(planId).toMatch(/^shaadi-[0-9a-f]{12}$/);
+
+    const token = createEditToken();
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+
+    const hash = hashEditToken(token);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).not.toBe(token);
+    expect(verifyEditToken(token, hash)).toBe(true);
+    expect(verifyEditToken(`${token}x`, hash)).toBe(false);
+    expect(verifyEditToken(undefined, hash)).toBe(false);
+
+    const fixedNowMs = 1_750_000_000_000;
+    const ttl = computeTtlSeconds(fixedNowMs);
+    expect(ttl).toBe(Math.floor(fixedNowMs / 1000) + PLAN_TTL_SECONDS);
+    expect(ttl).toBeLessThan(10_000_000_000); // strictly Unix seconds, not ms
+
+    expect(
+      validateRsvpPayloadSize('Kulkarni Uncle family 4 guests, 1 wheelchair, separate from Gupta')
+    ).toEqual({
+      ok: true,
+      linesCount: 1,
+      bytes: 65,
+    });
+
+    const overLines = Array.from({ length: MAX_RSVP_LINES + 1 }, (_, i) => `Family ${i}`).join('\n');
+    expect(validateRsvpPayloadSize(overLines).ok).toBe(false);
+
+    const overBytes = 'a'.repeat(MAX_RSVP_BYTES + 1);
+    expect(validateRsvpPayloadSize(overBytes).ok).toBe(false);
+
+    expect(validateRsvpPayloadSize('Family 1', MAX_RSVP_LINES + 1).ok).toBe(false);
+  });
+
+  it('transitions async Step Functions polling stages cleanly and propagates terminal failures/cancellations', async () => {
+    const stages: RsvpWorkflowStage[] = [];
+    const sequence: RsvpExecutionStatusResponse[] = [
+      {
+        executionId: 'exec-1',
+        executionArn: 'arn:aws:states:us-east-1:123:execution:knotplace-rsvp-repair:exec-1',
+        status: 'RUNNING',
+        durationMs: 120,
+      },
+      {
+        executionId: 'exec-1',
+        executionArn: 'arn:aws:states:us-east-1:123:execution:knotplace-rsvp-repair:exec-1',
+        status: 'SUCCEEDED',
+        durationMs: 410,
+        output: { planId: 'shaadi-1234567890ab', status: 'REPAIRED', version: 2, hardViolations: 0 },
+      },
+    ];
+
+    let idx = 0;
+    const res = await pollRsvpExecution({
+      fetchStatus: async () => sequence[Math.min(idx++, sequence.length - 1)],
+      intervalMs: 1,
+      timeoutMs: 1000,
+      onStageChange: (stage) => stages.push(stage),
+    });
+    expect(res.status).toBe('SUCCEEDED');
+    expect(res.output?.hardViolations).toBe(0);
+    expect(stages).toEqual(['Parsing RSVP', 'Running Thermal Repair']);
+
+    await expect(
+      pollRsvpExecution({
+        fetchStatus: async () => ({
+          executionId: 'exec-fail',
+          executionArn: 'arn:aws:states:us-east-1:123:execution:knotplace-rsvp-repair:exec-fail',
+          status: 'FAILED',
+          durationMs: 90,
+          error: 'Simulated task failure',
+        }),
+        intervalMs: 1,
+        timeoutMs: 1000,
+      })
+    ).rejects.toThrow('Simulated task failure');
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      pollRsvpExecution({
+        fetchStatus: async () => sequence[0],
+        intervalMs: 1,
+        timeoutMs: 1000,
+        signal: controller.signal,
+      })
+    ).rejects.toThrow('cancelled');
   });
 });

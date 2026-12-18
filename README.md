@@ -36,7 +36,47 @@ At an outdoor or semi-enclosed Indian winter wedding:
 - **Persistence, Backup, Code Splitting & Serverless AWS/LocalStack Sync**:
   - Debounced `localStorage` auto-save (`400 ms`), **Full JSON Backup Restore**, **Layout-Only Import**, **CSV Seating Directory Export**, and **Print Banquet Chart**.
   - Route-level lazy loading for `/studio` + Vite `manualChunks` (`react-vendor`, `konva-vendor`, `three-vendor`) + [`amplify.yml`](./amplify.yml).
-  - Full AWS serverless backend ([`aws/template.yaml`](./aws/template.yaml)): **API Gateway + DynamoDB (`KnotPlacePlans`) + 4 Node.js 20 Lambdas + AWS Step Functions (`rsvp-repair.asl.json`)**, wired to the Studio TopBar Cloud Sync pill, `/studio?planId=` sharing, and Quick RSVP **AWS Step Functions Repair**. Works locally inside **LocalStack + Docker** with zero AWS account required (see [next step.md](./next%20step.md)).
+  - Full AWS serverless backend ([`aws/template.yaml`](./aws/template.yaml)): **API Gateway (throttled + CORS) + DynamoDB (`KnotPlacePlans` with TTL & optimistic locking) + 4 Node.js 22 Lambdas + AWS Step Functions (`rsvp-repair.asl.json`) + X-Ray tracing**, wired to the Studio TopBar Cloud Sync pill, `/studio?planId=` read-only sharing + fork, and async `202` Quick RSVP **AWS Step Functions Repair**. Works locally inside **LocalStack + Docker** with zero AWS account required (see [next step.md](./next%20step.md)).
+
+---
+
+## Live Deployment
+
+- **Live AWS Amplify URL:** `https://<your-branch>.<your-app-id>.amplifyapp.com` *(placeholder — replace after connecting Amplify in Step 3 of `next step.md`)*
+
+---
+
+## AWS Serverless Architecture
+
+```mermaid
+flowchart LR
+  Amplify["AWS Amplify (React + Konva 2D + Three.js 3D)"]
+  ApiGw["Amazon API Gateway REST API (Throttled 10/20 + CORS + 4xx/5xx Headers)"]
+  PlansFn["Lambda: knotplace-plans (Node 22 + X-Ray)"]
+  TriggerFn["Lambda: knotplace-rsvp-trigger (Node 22 + X-Ray, 202 Async + Status)"]
+  Sfn["AWS Step Functions: knotplace-rsvp-repair (X-Ray)"]
+  ParseFn["Lambda: knotplace-parse-rsvp (Claim-Check Parse)"]
+  Choice{"CheckValidRsvpEntries (validEntries > 0)"}
+  RepairFn["Lambda: knotplace-repair-plan (Thermal + SA Repair)"]
+  NoChanges["Pass: NoValidRsvpChanges (NO_CHANGES)"]
+  Failed["Pass: WorkflowFailed (Catch Fallback)"]
+  Ddb[("Amazon DynamoDB: KnotPlacePlans (TTL + version Locking + editTokenHash)")]
+
+  Amplify -->|"GET/POST/PUT /plans, POST /rsvp, GET /rsvp/{executionId}"| ApiGw
+  ApiGw --> PlansFn
+  ApiGw --> TriggerFn
+  PlansFn <-->|"X-Edit-Token + Optimistic Lock"| Ddb
+  TriggerFn -->|"Create/Verify Plan"| Ddb
+  TriggerFn -->|"StartExecution (Compact Payload) / DescribeExecution"| Sfn
+  Sfn --> ParseFn
+  ParseFn <-->|"Claim-Check Read/Write"| Ddb
+  ParseFn --> Choice
+  Choice -->|"validEntries > 0"| RepairFn
+  Choice -->|"validEntries == 0"| NoChanges
+  RepairFn <-->|"Claim-Check Read/Write"| Ddb
+  ParseFn -.->|"Catch States.ALL"| Failed
+  RepairFn -.->|"Catch States.ALL"| Failed
+```
 
 ---
 
@@ -88,7 +128,7 @@ src/
 # Install dependencies
 npm install
 
-# Run all 7 engine, persistence, POV & cloud helper test suites via Vitest
+# Run all engine, persistence, POV & AWS hardening test suites via Vitest
 npm test
 
 # Start development server
@@ -109,8 +149,11 @@ docker compose -f docker-compose.localstack.yml up -d
 # 2. Bundle Lambdas and deploy DynamoDB + Lambdas + Step Functions + API Gateway
 npm run aws:local:deploy
 
-# 3. Execute end-to-end smoke test (POST /plans -> GET /plans/:id -> POST /rsvp Step Functions -> DynamoDB)
+# 3. Execute all 6 end-to-end integration fixtures (editToken, 403, 409, Choice NO_CHANGES, 202 async poll -> DynamoDB)
 npm run aws:local:test
+
+# 4. Run frontend dev server (picks up VITE_AWS_API_URL from .env.local)
+npm run dev
 ```
 
 For real AWS deployment steps (**SAM + Amplify**), see [next step.md](./next%20step.md) and [idea.md](./idea.md).
