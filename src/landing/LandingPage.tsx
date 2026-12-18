@@ -26,14 +26,14 @@ export const LandingPage: React.FC = () => {
             <img
               src="/images/logo-mark.png"
               alt="KnotPlace logo"
-              className="h-9 w-9 shrink-0 rounded-xl border border-[#E5B869]/40 object-cover shadow-sm sm:h-10 sm:w-10"
+              className="h-10 w-10 shrink-0 object-contain drop-shadow-[0_2px_8px_rgba(229,184,105,0.25)] sm:h-11 sm:w-11"
             />
             <div className="min-w-0">
               <div className="truncate font-display text-base font-semibold tracking-tight text-white sm:text-lg">
                 KnotPlace
               </div>
-              <div className="truncate text-[10.5px] font-medium text-slate-300 sm:text-[11px]">
-                2D &amp; 3D Seating Studio
+              <div className="truncate text-[10.5px] font-medium text-amber-200/80 sm:text-[11px]">
+                Shaadi Seating Solver
               </div>
             </div>
           </div>
@@ -505,11 +505,11 @@ export const LandingPage: React.FC = () => {
           <img
             src="/images/logo-mark.png"
             alt="KnotPlace"
-            className="h-5 w-5 rounded-md border border-[#E5B869]/40 object-cover"
+            className="h-6 w-6 object-contain"
           />
           <span>
-            <strong className="font-semibold text-slate-700">KnotPlace</strong> — 2D thermal PDE,
-            surgical repair, 2D CAD arena &amp; 3D Three.js studio
+            <strong className="font-semibold text-slate-700">KnotPlace</strong> · Shaadi Seating
+            Solver — 2D thermal PDE, surgical repair, 2D CAD arena &amp; 3D Three.js studio
           </span>
         </div>
       </footer>

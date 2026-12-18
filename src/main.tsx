@@ -30,9 +30,9 @@ createRoot(document.getElementById('root')!).render(
                   <img
                     src="/images/logo-mark.png"
                     alt="KnotPlace"
-                    className="w-12 h-12 rounded-2xl border border-[#E5B869]/40 object-cover shadow-lg"
+                    className="w-14 h-14 object-contain drop-shadow-[0_4px_16px_rgba(229,184,105,0.3)]"
                   />
-                  <span>Loading KnotPlace 2D &amp; 3D Studio...</span>
+                  <span>Loading KnotPlace — Shaadi Seating Solver...</span>
                 </div>
               }
             >

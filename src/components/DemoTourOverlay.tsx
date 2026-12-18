@@ -157,7 +157,7 @@ export const DemoTourOverlay: React.FC = () => {
           <img
             src="/images/logo-mark.png"
             alt="KnotPlace"
-            className="w-4 h-4 rounded-sm border border-[#E5B869]/40 object-cover"
+            className="w-4 h-4 object-contain"
           />
           KnotPlace Demo Tour ({stepIdx + 1}/{STEPS.length})
         </span>

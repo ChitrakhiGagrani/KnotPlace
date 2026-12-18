@@ -351,7 +351,7 @@ export const TopBar: React.FC = () => {
             <img
               src="/images/logo-mark.png"
               alt="KnotPlace"
-              className="w-7 h-7 rounded-lg border border-[#E5B869]/40 object-cover shrink-0"
+              className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_1px_6px_rgba(229,184,105,0.25)]"
             />
             <div className="flex items-center gap-1 text-left min-w-0">
               <div className="flex flex-col leading-tight min-w-0">
