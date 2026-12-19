@@ -16,8 +16,11 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { CanvasFloatingDock } from './components/CanvasFloatingDock';
 import { GuestManagerModal } from './components/GuestManagerModal';
 import { QuickRsvpModal } from './components/QuickRsvpModal';
+import { ScanRoomModal } from './components/ScanRoomModal';
+import { ModalErrorBoundary } from './components/ModalErrorBoundary';
 import { ConflictOverflowDrawer } from './components/ConflictOverflowDrawer';
 import { DemoTourOverlay } from './components/DemoTourOverlay';
+import { StudioTour } from './components/StudioTour';
 import { Venue2DCanvas } from './components/editor2d/Venue2DCanvas';
 import { Venue3DCanvas } from './components/simulator3d/Venue3DCanvas';
 import { useVenueStore } from './store/venueStore';
@@ -314,8 +317,20 @@ export const App: React.FC = () => {
       {/* Modals & Drawers */}
       <GuestManagerModal />
       <QuickRsvpModal />
+      <ModalErrorBoundary
+        title="Scan Room Modal Error"
+        onDismiss={() => useVenueStore.getState().setScanRoomOpen(false)}
+      >
+        <ScanRoomModal />
+      </ModalErrorBoundary>
       <ConflictOverflowDrawer />
       <DemoTourOverlay />
+      <ModalErrorBoundary
+        title="Studio Tour Error"
+        onDismiss={() => useVenueStore.getState().closeStudioTour()}
+      >
+        <StudioTour />
+      </ModalErrorBoundary>
 
       {/* Surgical Repair Diff Card (docked cleanly clear of bottom dock & inspector) */}
       {lastRepairDiff && (
@@ -335,7 +350,11 @@ export const App: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Wrench className="w-4 h-4 text-[#E5B869] shrink-0" />
-              <span className="text-xs font-semibold">Surgical Repair Complete</span>
+              <span className="text-xs font-semibold">
+                {lastRepairDiff.isInitialSeating
+                  ? 'Initial Seating Complete'
+                  : 'Surgical Repair Complete'}
+              </span>
               <span className="text-[10px] text-zinc-400 font-mono tabular-nums">
                 ({lastRepairDiff.solveTimeMs}ms)
               </span>
@@ -374,11 +393,28 @@ export const App: React.FC = () => {
                 {lastRepairDiff.violationsAfter}
               </strong>
             </span>
-            <span className="text-emerald-400 font-semibold">
-              {lastRepairDiff.stabilityPct}% Stable ({lastRepairDiff.stayedCount}/
-              {lastRepairDiff.totalGuests})
-            </span>
+            {lastRepairDiff.isInitialSeating ? (
+              <span className="text-emerald-400 font-semibold">
+                {lastRepairDiff.seatedCount}/{lastRepairDiff.totalGuests} seated
+              </span>
+            ) : (
+              <span className="text-emerald-400 font-semibold">
+                {lastRepairDiff.stabilityPct}% Stable ({lastRepairDiff.stayedCount}/
+                {lastRepairDiff.previouslySeatedCount} kept)
+              </span>
+            )}
           </div>
+
+          {lastRepairDiff.expandedTables && lastRepairDiff.expandedTables.length > 0 && (
+            <div className="px-2 py-1.5 rounded-lg bg-[#E5B869]/10 border border-[#E5B869]/25 text-[10.5px] text-[#E5B869] space-y-0.5">
+              {lastRepairDiff.expandedTables.map((ex) => (
+                <div key={ex.tableId}>
+                  Expanded <strong>{ex.label}</strong> ({ex.fromCapacity} → {ex.toCapacity}{' '}
+                  seats) for late RSVP
+                </div>
+              ))}
+            </div>
+          )}
 
           {lastRepairDiff.moves.length > 0 ? (
             <div className="max-h-28 overflow-y-auto space-y-1 text-[10.5px] text-zinc-300 pr-1">

@@ -9,6 +9,7 @@ import {
   RepairDiffSummary,
   SolverResult,
   SolverWeights,
+  TableCapacityExpansion,
 } from '../types/guests';
 import { Table, VenueLayout } from '../types/venue';
 import { ThermalConfig } from '../engine/thermalField';
@@ -34,6 +35,17 @@ export function computeVenueLayoutSignature(layout: VenueLayout): string {
   return `${layout.hall.width}x${layout.hall.length}#${tSig}#${fSig}`;
 }
 
+export function shouldShowSurgicalRepair(params: {
+  seatedCount: number;
+  overflowCount: number;
+  conflictCount: number;
+  isLayoutDirty: boolean;
+}): boolean {
+  const { seatedCount, overflowCount, conflictCount, isLayoutDirty } = params;
+  if (seatedCount <= 0) return false;
+  return overflowCount > 0 || conflictCount > 0 || isLayoutDirty;
+}
+
 interface GuestStoreState {
   groups: GuestGroup[];
   guests: Guest[];
@@ -51,12 +63,14 @@ interface GuestStoreState {
   isQuickRsvpOpen: boolean;
   spotlightTableId: string | null;
   highlightOverflowGroupId: string | null;
+  recentRsvpGroupIds: string[];
   lastRepairDiff: RepairDiffSummary | null;
   previousRepairSnapshot: {
     assignments: Record<string, string[]>;
     unassignedGuestIds: string[];
     lastResult: SolverResult | null;
     lastSolvedSignature: string | null;
+    previousTableCapacities?: Array<{ tableId: string; capacity: number }>;
   } | null;
 
   setHeatmapMode: (mode: HeatmapMode) => void;
@@ -124,6 +138,7 @@ interface GuestStoreState {
       thermalConfig?: Partial<ThermalConfig>;
       conflictTableIds?: string[];
       violationsBefore?: number;
+      addedRsvpGroupIds?: string[];
     }
   ) => void;
 }
@@ -148,6 +163,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
   isQuickRsvpOpen: false,
   spotlightTableId: null,
   highlightOverflowGroupId: null,
+  recentRsvpGroupIds: [],
   lastRepairDiff: null,
   previousRepairSnapshot: null,
 
@@ -183,6 +199,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
       showSolverSummary: false,
       lastRepairDiff: null,
       previousRepairSnapshot: null,
+      recentRsvpGroupIds: [],
     })),
   importGuestState: (payload) => {
     const tables = payload.tables ?? useVenueStore.getState().venue.tables;
@@ -293,6 +310,9 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         groups: applied.groups,
         guests: applied.guests,
         unassignedGuestIds: applied.unassignedGuestIds,
+        recentRsvpGroupIds: Array.from(
+          new Set([...s.recentRsvpGroupIds, ...applied.addedGroupIds])
+        ),
       };
     });
     return addedIds;
@@ -321,19 +341,22 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         isSolving: false,
       };
     }),
-  undoLastRepair: () =>
-    set((s) => {
-      if (!s.previousRepairSnapshot) return s;
-      return {
-        assignments: s.previousRepairSnapshot.assignments,
-        unassignedGuestIds: s.previousRepairSnapshot.unassignedGuestIds,
-        lastResult: s.previousRepairSnapshot.lastResult,
-        lastSolvedSignature: s.previousRepairSnapshot.lastSolvedSignature,
-        lastRepairDiff: null,
-        previousRepairSnapshot: null,
-        showSolverSummary: false,
-      };
-    }),
+  undoLastRepair: () => {
+    const prevSnapshot = get().previousRepairSnapshot;
+    if (!prevSnapshot) return;
+    set({
+      assignments: prevSnapshot.assignments,
+      unassignedGuestIds: prevSnapshot.unassignedGuestIds,
+      lastResult: prevSnapshot.lastResult,
+      lastSolvedSignature: prevSnapshot.lastSolvedSignature,
+      lastRepairDiff: null,
+      previousRepairSnapshot: null,
+      showSolverSummary: false,
+    });
+    if (prevSnapshot.previousTableCapacities?.length) {
+      useVenueStore.getState().applyTableCapacities(prevSnapshot.previousTableCapacities);
+    }
+  },
 
   loadDemo400Guests: () => {
     const { groups, guests } = generateDemo400Guests();
@@ -357,6 +380,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
       lastResult: null,
       lastSolvedSignature: null,
       showSolverSummary: false,
+      recentRsvpGroupIds: [],
     });
   },
 
@@ -394,6 +418,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         groups: [newGroup, ...updatedGroups],
         guests: [...newGuests, ...s.guests],
         unassignedGuestIds: [...newGuests.map((g) => g.id), ...s.unassignedGuestIds],
+        recentRsvpGroupIds: Array.from(new Set([...s.recentRsvpGroupIds, groupId])),
       };
     });
   },
@@ -517,6 +542,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         lastSolvedSignature: solveSig,
         showSolverSummary: true,
         lastRepairDiff: null,
+        recentRsvpGroupIds: [],
         isSolving: false,
       });
       worker.terminate();
@@ -548,12 +574,25 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
       activeWorker = null;
     }
 
-    const { groups, guests, assignments, unassignedGuestIds, weights, lastResult, lastSolvedSignature } =
-      state;
+    const {
+      groups,
+      guests,
+      assignments,
+      unassignedGuestIds,
+      weights,
+      lastResult,
+      lastSolvedSignature,
+      recentRsvpGroupIds,
+    } = state;
     const prevSnapshotAssign: Record<string, string[]> = {};
     for (const [k, v] of Object.entries(assignments)) prevSnapshotAssign[k] = [...v];
 
-    const solveSig = computeVenueLayoutSignature(layout);
+    const prevCaps = layout.tables.map((t) => ({ tableId: t.id, capacity: t.capacity }));
+    const initialSolveSig = computeVenueLayoutSignature(layout);
+    const mergedRsvpGroupIds = Array.from(
+      new Set([...recentRsvpGroupIds, ...(options?.addedRsvpGroupIds ?? [])])
+    );
+
     set({
       isSolving: true,
       previousRepairSnapshot: {
@@ -561,6 +600,7 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         unassignedGuestIds: [...unassignedGuestIds],
         lastResult,
         lastSolvedSignature,
+        previousTableCapacities: prevCaps,
       },
     });
 
@@ -581,28 +621,54 @@ export const useGuestStore = create<GuestStoreState>((set, get) => ({
         assignments: Record<string, string[]>;
         unassignedGuestIds: string[];
         result: SolverResult;
+        expandedTables?: TableCapacityExpansion[];
       }>
     ) => {
-      const { assignments: nextAssign, unassignedGuestIds: nextUnassigned, result } = e.data;
+      const {
+        assignments: nextAssign,
+        unassignedGuestIds: nextUnassigned,
+        result,
+        expandedTables,
+      } = e.data;
+
+      if (expandedTables && expandedTables.length > 0) {
+        useVenueStore.getState().applyTableCapacities(
+          expandedTables.map((ex) => ({
+            tableId: ex.tableId,
+            capacity: ex.toCapacity,
+          }))
+        );
+      }
+
+      const activeLayout = useVenueStore.getState().venue;
+      const effectiveTables =
+        expandedTables && expandedTables.length > 0 ? activeLayout.tables : layout.tables;
+      const finalSolveSig =
+        expandedTables && expandedTables.length > 0
+          ? computeVenueLayoutSignature(activeLayout)
+          : initialSolveSig;
 
       const repairDiff = computeRepairDiffSummary({
         prevAssignments: prevSnapshotAssign,
         nextAssignments: nextAssign,
-        tables: layout.tables,
+        tables: effectiveTables,
         groups,
         guests,
         solveTimeMs: result.solveTimeMs,
         violationsBefore: options?.violationsBefore,
         violationsAfter: result.hardViolations,
+        addedRsvpGroupIds: mergedRsvpGroupIds,
+        expandedTables,
       });
 
       set({
         assignments: nextAssign,
         unassignedGuestIds: nextUnassigned,
         lastResult: result,
-        lastSolvedSignature: solveSig,
+        lastSolvedSignature: finalSolveSig,
         showSolverSummary: false,
         lastRepairDiff: repairDiff,
+        recentRsvpGroupIds: [],
         isSolving: false,
       });
 

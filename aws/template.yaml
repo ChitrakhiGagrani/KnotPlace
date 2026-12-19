@@ -30,6 +30,11 @@ Parameters:
     Type: String
     Default: '*'
     Description: Allowed CORS origin for API Gateway (set to your Amplify URL in production)
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Google Gemini API key for POST /scan-room Vision room scanner
 
 Resources:
   PlansTable:
@@ -211,6 +216,26 @@ Resources:
           - "@aws-sdk/*"
         EntryPoints:
           - aws/lambdas/rsvpTrigger.ts
+
+  ScanRoomFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: knotplace-scan-room
+      CodeUri: lambdas/scan-room/
+      Handler: index.handler
+      Timeout: 29
+      MemorySize: 512
+      Environment:
+        Variables:
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL: gemini-3.5-flash-lite
+      Events:
+        ScanRoom:
+          Type: Api
+          Properties:
+            RestApiId: !Ref KnotPlaceApi
+            Path: /scan-room
+            Method: POST
 
 Outputs:
   ApiUrl:

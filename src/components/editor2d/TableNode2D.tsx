@@ -18,6 +18,7 @@ interface TableNode2DProps {
   snapStep: number | null;
   heatmapFill: string | null;
   heatmapSubtitle: string | null;
+  wheelchairAccessible?: boolean;
   registerNodeRef: (key: string, node: Konva.Group | null) => void;
   onSelect: (kind: 'table', id: string, multiToggle: boolean) => void;
   onDragStart: (kind: 'table', id: string, xPx: number, yPx: number) => void;
@@ -36,6 +37,7 @@ const TableNode2DInner: React.FC<TableNode2DProps> = ({
   snapStep,
   heatmapFill,
   heatmapSubtitle,
+  wheelchairAccessible = false,
   registerNodeRef,
   onSelect,
   onDragStart,
@@ -375,6 +377,30 @@ const TableNode2DInner: React.FC<TableNode2DProps> = ({
         listening={false}
         perfectDrawEnabled={false}
       />
+
+      {wheelchairAccessible && (
+        <Group x={-wPx / 2 + 2} y={-hPx / 2 - 1} listening={false}>
+          <Circle
+            radius={7}
+            fill="#0284c7"
+            stroke="#ffffff"
+            strokeWidth={1.2}
+            listening={false}
+            perfectDrawEnabled={false}
+          />
+          <Text
+            x={-7}
+            y={-4.5}
+            width={14}
+            align="center"
+            text="♿"
+            fontSize={8.5}
+            fill="#ffffff"
+            listening={false}
+            perfectDrawEnabled={false}
+          />
+        </Group>
+      )}
 
       {conflictCount > 0 && (
         <Group x={wPx / 2 - 2} y={-hPx / 2 - 2} listening={false}>

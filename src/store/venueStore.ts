@@ -160,11 +160,16 @@ interface VenueStoreState {
   // Guided 4-step judge demo walkthrough state
   isDemoTourOpen: boolean;
   demoTourStep: number;
+  studioTourNonce: number;
+  isScanRoomOpen: boolean;
 
   setViewMode: (mode: ViewMode) => void;
+  setScanRoomOpen: (open: boolean) => void;
   openDemoTour: () => void;
   closeDemoTour: () => void;
   setDemoTourStep: (step: number) => void;
+  openStudioTour: () => void;
+  closeStudioTour: () => void;
   enterSeatPov: (tableId: string, chairIndex?: number | null) => void;
   setSeatPovChairIndex: (chairIndex: number) => void;
   recenterSeatPov: () => void;
@@ -213,6 +218,7 @@ interface VenueStoreState {
 
   addTable: (shape: TableShape, x: number, y: number) => string | null;
   updateTable: (id: string, patch: Partial<Table>, recordHistory?: boolean) => boolean;
+  applyTableCapacities: (updates: Array<{ tableId: string; capacity: number }>) => void;
   deleteTable: (id: string) => void;
   duplicateTable: (id: string) => void;
 
@@ -260,11 +266,16 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
   seatPovRecenterNonce: 0,
   isDemoTourOpen: false,
   demoTourStep: 0,
+  studioTourNonce: 0,
+  isScanRoomOpen: false,
 
   setViewMode: (viewMode) => set({ viewMode }),
+  setScanRoomOpen: (isScanRoomOpen) => set({ isScanRoomOpen }),
   openDemoTour: () => set({ isDemoTourOpen: true, demoTourStep: 0 }),
   closeDemoTour: () => set({ isDemoTourOpen: false }),
   setDemoTourStep: (demoTourStep) => set({ demoTourStep }),
+  openStudioTour: () => set((s) => ({ studioTourNonce: s.studioTourNonce + 1 })),
+  closeStudioTour: () => set({}),
   enterSeatPov: (tableId, chairIndex = null) =>
     set((s) => {
       const exists = s.venue.tables.some((t) => t.id === tableId);
@@ -629,6 +640,24 @@ export const useVenueStore = create<VenueStoreState>((set, get) => ({
       },
     }));
     return true;
+  },
+
+  applyTableCapacities: (updates) => {
+    if (updates.length === 0) return;
+    const capMap = new Map(
+      updates.map((u) => [u.tableId, Math.max(2, Math.min(12, Math.round(u.capacity)))])
+    );
+    set((s) => ({
+      venue: {
+        ...s.venue,
+        tables: s.venue.tables.map((t) => {
+          const nextCap = capMap.get(t.id);
+          return nextCap !== undefined && nextCap !== t.capacity
+            ? { ...t, capacity: nextCap }
+            : t;
+        }),
+      },
+    }));
   },
 
   deleteTable: (id) => {

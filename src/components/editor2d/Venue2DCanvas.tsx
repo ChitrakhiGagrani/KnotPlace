@@ -273,6 +273,11 @@ export const Venue2DCanvas: React.FC = () => {
     [venue, groups, guests, assignments, unassignedGuestIds, thermalConfig]
   );
 
+  const tableMetricsMap = useMemo(
+    () => evaluateVenueTables(venue, thermalConfig),
+    [venue, thermalConfig]
+  );
+
   const heatmapVisuals = useMemo(() => {
     const fills: Record<string, string | null> = {};
     const subs: Record<string, string | null> = {};
@@ -287,9 +292,8 @@ export const Venue2DCanvas: React.FC = () => {
     }
 
     if (heatmapMode === 'warmth') {
-      const metrics = evaluateVenueTables(venue, thermalConfig);
       for (const t of venue.tables) {
-        const m = metrics[t.id];
+        const m = tableMetricsMap[t.id];
         fills[t.id] = getWarmthTableColor(m);
         subs[t.id] = m
           ? m.inDraughtZone
@@ -308,7 +312,7 @@ export const Venue2DCanvas: React.FC = () => {
       subs[t.id] = `${seated.length}/${t.capacity}`;
     }
     return { fills, subs };
-  }, [heatmapMode, venue, thermalConfig, assignments, guests, groups]);
+  }, [heatmapMode, venue, tableMetricsMap, assignments, guests, groups]);
 
   const setZoom2D = useVenueStore((s) => s.setZoom2D);
   const snapStep = snapToGrid ? gridStepMeters : null;
@@ -1497,6 +1501,7 @@ export const Venue2DCanvas: React.FC = () => {
               snapStep={snapStep}
               heatmapFill={heatmapVisuals.fills[table.id] ?? null}
               heatmapSubtitle={heatmapVisuals.subs[table.id] ?? null}
+              wheelchairAccessible={tableMetricsMap[table.id]?.wheelchairAccessible ?? false}
               registerNodeRef={registerNodeRef}
               onSelect={handleItemSelect}
               onDragStart={handleItemDragStart}

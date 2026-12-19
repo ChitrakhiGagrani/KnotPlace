@@ -52,12 +52,20 @@ export interface SolverResult {
   summary: string;
 }
 
+export interface TableCapacityExpansion {
+  tableId: string;
+  label: string;
+  fromCapacity: number;
+  toCapacity: number;
+}
+
 export interface RelocationMove {
   groupId: string;
   groupName: string;
   guestCount: number;
   fromTableLabel: string;
   toTableLabel: string;
+  isNewRsvp?: boolean;
 }
 
 export interface RepairDiffSummary {
@@ -66,6 +74,10 @@ export interface RepairDiffSummary {
   violationsAfter: number;
   stabilityPct: number;
   stayedCount: number;
+  previouslySeatedCount: number;
+  seatedCount: number;
   totalGuests: number;
+  isInitialSeating?: boolean;
+  expandedTables?: TableCapacityExpansion[];
   moves: RelocationMove[];
 }

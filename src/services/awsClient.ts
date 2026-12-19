@@ -194,6 +194,37 @@ export interface RsvpExecutionStatusResponse {
   cloudBackend?: 'localstack' | 'aws';
 }
 
+export type ScannedFixtureKind = 'door' | 'window' | 'heater' | 'pillar' | 'mandap';
+export type ScannedWall = 'north' | 'south' | 'east' | 'west' | 'interior';
+
+export interface ScannedRoomObject {
+  id: string;
+  kind: ScannedFixtureKind;
+  label: string;
+  normX: number;
+  normY: number;
+  x: number;
+  y: number;
+  wall: ScannedWall;
+  confidence: number;
+}
+
+export interface ScanRoomRequest {
+  imageBase64: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  roomWidth?: number;
+  roomDepth?: number;
+}
+
+export interface ScanRoomResponse {
+  estimatedRoomShape: 'rectangular' | 'L-shaped';
+  estimatedWidthM: number;
+  estimatedLengthM: number;
+  model: string;
+  durationMs?: number;
+  objects: ScannedRoomObject[];
+}
+
 export interface CloudRsvpResponse {
   planId: string;
   version: number;
@@ -481,4 +512,17 @@ export async function triggerCloudRsvpWorkflow(
     venue: refreshed.venue,
     thermalConfig: refreshed.thermalConfig,
   };
+}
+
+export async function scanRoomWithGemini(
+  input: ScanRoomRequest,
+  endpointOverride?: string | null,
+  signal?: AbortSignal
+): Promise<ScanRoomResponse> {
+  const baseUrl = requireEndpoint(endpointOverride);
+  return requestJson<ScanRoomResponse>(`${baseUrl}/scan-room`, {
+    method: 'POST',
+    signal,
+    body: JSON.stringify(input),
+  });
 }

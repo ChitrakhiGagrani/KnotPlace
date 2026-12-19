@@ -1,4 +1,10 @@
-import { Guest, GuestGroup, RelocationMove, RepairDiffSummary } from '../types/guests';
+import {
+  Guest,
+  GuestGroup,
+  RelocationMove,
+  RepairDiffSummary,
+  TableCapacityExpansion,
+} from '../types/guests';
 import { Table } from '../types/venue';
 
 export interface ComputeRepairDiffInput {
@@ -10,6 +16,8 @@ export interface ComputeRepairDiffInput {
   solveTimeMs: number;
   violationsBefore?: number;
   violationsAfter: number;
+  addedRsvpGroupIds?: string[];
+  expandedTables?: TableCapacityExpansion[];
 }
 
 /**
@@ -26,8 +34,11 @@ export function computeRepairDiffSummary(input: ComputeRepairDiffInput): RepairD
     solveTimeMs,
     violationsBefore,
     violationsAfter,
+    addedRsvpGroupIds,
+    expandedTables,
   } = input;
 
+  const rsvpSet = new Set(addedRsvpGroupIds ?? []);
   const prevGuestTbl = new Map<string, string>();
   for (const [tid, list] of Object.entries(prevAssignments)) {
     for (const gid of list) prevGuestTbl.set(gid, tid);
@@ -41,16 +52,28 @@ export function computeRepairDiffSummary(input: ComputeRepairDiffInput): RepairD
   const grpById = new Map(groups.map((g) => [g.id, g]));
 
   let stayedCount = 0;
+  let previouslySeatedCount = 0;
+  let seatedCount = 0;
   const moveMap = new Map<string, RelocationMove>();
 
   for (const gst of guests) {
     const fromId = prevGuestTbl.get(gst.id) ?? null;
     const toId = nextGuestTbl.get(gst.id) ?? null;
-    if (fromId === toId) {
+
+    if (fromId !== null) previouslySeatedCount++;
+    if (toId !== null) seatedCount++;
+
+    // Only previously seated guests staying on the exact same table count toward stability.
+    if (fromId !== null && fromId === toId) {
       stayedCount++;
-    } else {
-      const fromLabel = fromId ? (tblLabelById.get(fromId) ?? 'Removed Table') : 'Overflow';
-      const toLabel = toId ? (tblLabelById.get(toId) ?? 'Table') : 'Overflow';
+    } else if (fromId !== toId) {
+      const isNewRsvp = fromId === null && rsvpSet.has(gst.familyGroupId);
+      const fromLabel = fromId
+        ? tblLabelById.get(fromId) ?? 'Removed Table'
+        : isNewRsvp
+        ? 'New RSVP'
+        : 'Overflow';
+      const toLabel = toId ? tblLabelById.get(toId) ?? 'Table' : 'Overflow';
       const grp = grpById.get(gst.familyGroupId);
       const groupName = grp?.name ?? gst.name;
       const key = `${gst.familyGroupId}|${fromLabel}|${toLabel}`;
@@ -64,13 +87,33 @@ export function computeRepairDiffSummary(input: ComputeRepairDiffInput): RepairD
           guestCount: 1,
           fromTableLabel: fromLabel,
           toTableLabel: toLabel,
+          ...(isNewRsvp ? { isNewRsvp: true } : {}),
         });
       }
     }
   }
 
-  const stabilityPct =
-    guests.length === 0 ? 100 : Math.round((stayedCount / guests.length) * 100);
+  const isInitialSeating = previouslySeatedCount === 0;
+  const stabilityPct = isInitialSeating
+    ? 100
+    : Math.round((stayedCount / previouslySeatedCount) * 100);
+
+  const movePriority = (m: RelocationMove): number => {
+    if (m.isNewRsvp && m.toTableLabel !== 'Overflow') return 0;
+    if (
+      m.fromTableLabel !== 'Overflow' &&
+      m.fromTableLabel !== 'New RSVP' &&
+      m.toTableLabel !== 'Overflow'
+    ) {
+      return 1;
+    }
+    if (m.toTableLabel !== 'Overflow') return 2;
+    return 3;
+  };
+
+  const moves = Array.from(moveMap.values()).sort(
+    (a, b) => movePriority(a) - movePriority(b) || b.guestCount - a.guestCount
+  );
 
   return {
     solveTimeMs,
@@ -78,7 +121,11 @@ export function computeRepairDiffSummary(input: ComputeRepairDiffInput): RepairD
     violationsAfter,
     stabilityPct,
     stayedCount,
+    previouslySeatedCount,
+    seatedCount,
     totalGuests: guests.length,
-    moves: Array.from(moveMap.values()),
+    isInitialSeating,
+    ...(expandedTables && expandedTables.length > 0 ? { expandedTables } : {}),
+    moves,
   };
 }

@@ -119,7 +119,7 @@ export const QuickRsvpModal: React.FC = () => {
   const handleAddAndRepair = () => {
     if (editableEntries.length === 0) return;
     setCloudError(null);
-    importRsvpBatch(editableEntries);
+    const addedIds = importRsvpBatch(editableEntries);
     const latest = useGuestStore.getState();
     const lint = lintSeatingLayout({
       layout: venue,
@@ -141,6 +141,7 @@ export const QuickRsvpModal: React.FC = () => {
       thermalConfig,
       conflictTableIds,
       violationsBefore: lint.totalHardConflicts,
+      addedRsvpGroupIds: addedIds,
     });
   };
 

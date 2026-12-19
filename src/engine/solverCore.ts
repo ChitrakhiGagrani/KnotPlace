@@ -4,6 +4,7 @@ import {
   GuestGroup,
   SolverResult,
   SolverWeights,
+  TableCapacityExpansion,
 } from '../types/guests';
 import { VenueLayout } from '../types/venue';
 import { evaluateVenueTables, TableSpatialMetrics } from './spatialScore';
@@ -26,6 +27,7 @@ export interface SolverOutput {
   assignments: Record<string, string[]>;
   unassignedGuestIds: string[];
   result: SolverResult;
+  expandedTables?: TableCapacityExpansion[];
 }
 
 const HARD_PENALTY = 10_000;
@@ -452,6 +454,209 @@ export function solveSeating(input: SolverInput): SolverOutput {
     }
   };
 
+  // Repair mode scope: lock unaffected clean tables & auto-expand capacity for late RSVPs if needed
+  const isRepairMode = Boolean(previousAssignments && stabilityPenaltyPerGuest > 0);
+  const hasPreviousSeated =
+    isRepairMode && prevGuestTable.some((ti) => ti >= 0 && !tLocked[ti]);
+  const repairPinnedTable = new Int32Array(N).fill(-1);
+  const expandedTables: TableCapacityExpansion[] = [];
+  let searchTableIds = unlockedTableIds;
+  let searchAccessibleIds = accessibleTableIds;
+  let searchNonDraughtIds = nonDraughtTableIds;
+
+  if (isRepairMode) {
+    // Load baseline assignments respecting locked tables & existing caps
+    const baselineTable = new Int32Array(N).fill(-1);
+    const baseCapCount = new Int32Array(T);
+    const baseFixed = new Uint8Array(N);
+
+    for (const [tblId, guestIds] of Object.entries(lockedAssignments)) {
+      const ti = tableIdxById.get(tblId);
+      if (ti === undefined || !tLocked[ti]) continue;
+      for (const gid of guestIds) {
+        const gi = guestIdxById.get(gid);
+        if (gi === undefined || baseCapCount[ti] >= tCap[ti]) continue;
+        baselineTable[gi] = ti;
+        baseCapCount[ti]++;
+        baseFixed[gi] = 1;
+      }
+    }
+
+    if (previousAssignments) {
+      for (const [tblId, gIds] of Object.entries(previousAssignments)) {
+        const ti = tableIdxById.get(tblId);
+        if (ti === undefined || tLocked[ti]) continue;
+        for (const gid of gIds) {
+          const gi = guestIdxById.get(gid);
+          if (gi === undefined || baseFixed[gi] || baselineTable[gi] >= 0) continue;
+          if (baseCapCount[ti] >= tCap[ti]) continue;
+          baselineTable[gi] = ti;
+          baseCapCount[ti]++;
+        }
+      }
+    }
+
+    const totalCapacity = tCap.reduce((sum, c) => sum + c, 0);
+    const expandedSet = new Set<number>();
+
+    if (N > totalCapacity) {
+      let shortfall = N - totalCapacity;
+      const unseated: number[] = [];
+      for (let gi = 0; gi < N; gi++) {
+        if (!baseFixed[gi] && baselineTable[gi] < 0) unseated.push(gi);
+      }
+      const needW = unseated.some((gi) => gWheelchair[gi] === 1);
+      const needE = unseated.some((gi) => gElderly[gi] === 1);
+      const needV = unseated.some((gi) => gVip[gi] === 1);
+
+      const unseatedRivalNear = new Set<number>();
+      for (const gi of unseated) {
+        for (const rj of gRivals[gi]) {
+          const rt = baselineTable[rj];
+          if (rt >= 0) {
+            for (const nt of within5m[rt]) unseatedRivalNear.add(nt);
+          }
+        }
+      }
+
+      const expandRank: Array<{ ti: number; rank: number }> = [];
+      for (const ti of unlockedTableIds) {
+        if (tCap[ti] >= 12) continue;
+        let rank = tWarmth[ti] * 24;
+        if (needW) rank += tWheelchair[ti] ? 80 : -90;
+        if (needE) rank += tDraught[ti] === 0 ? 60 : -75;
+        if (needV) rank += tMandap[ti] * 18;
+        if (needW) rank += tEntrance[ti] * 16;
+        if (unseatedRivalNear.has(ti)) rank -= 250;
+        if (tCap[ti] <= 10) rank += 8;
+        expandRank.push({ ti, rank });
+      }
+      expandRank.sort((a, b) => b.rank - a.rank);
+
+      for (const { ti } of expandRank) {
+        if (shortfall <= 0) break;
+        const fromCap = tCap[ti];
+        const addSeats = Math.min(2, 12 - fromCap, shortfall);
+        if (addSeats <= 0) continue;
+        tCap[ti] = fromCap + addSeats;
+        shortfall -= addSeats;
+        expandedSet.add(ti);
+        expandedTables.push({
+          tableId: tables[ti].id,
+          label: tables[ti].label,
+          fromCapacity: fromCap,
+          toCapacity: tCap[ti],
+        });
+      }
+    }
+
+    if (hasPreviousSeated) {
+      const dirtySet = new Set<number>(expandedSet);
+      let needsWheelchairDonor = false;
+      let needsWarmDonor = false;
+      let unassignedCount = 0;
+
+      for (const tid of conflictTableIds) {
+        const ti = tableIdxById.get(tid);
+        if (ti !== undefined && !tLocked[ti]) dirtySet.add(ti);
+      }
+
+      for (let gi = 0; gi < N; gi++) {
+        if (baseFixed[gi]) continue;
+        const ti = baselineTable[gi];
+        if (ti < 0) {
+          unassignedCount++;
+          if (gWheelchair[gi]) needsWheelchairDonor = true;
+          if (gElderly[gi]) needsWarmDonor = true;
+          continue;
+        }
+        if (gElderly[gi] === 1 && tDraught[ti] === 1 && !tLocked[ti]) {
+          dirtySet.add(ti);
+          needsWarmDonor = true;
+        }
+        if (gWheelchair[gi] === 1 && tWheelchair[ti] === 0 && !tLocked[ti]) {
+          dirtySet.add(ti);
+          needsWheelchairDonor = true;
+        }
+        for (const r of gRivals[gi]) {
+          const tj = baselineTable[r];
+          if (tj < 0) continue;
+          if (ti === tj || distMatrix[ti * T + tj] < 5.0) {
+            if (!tLocked[ti]) dirtySet.add(ti);
+            if (!tLocked[tj]) dirtySet.add(tj);
+          }
+        }
+      }
+
+      // Only add donor tables when there are violations, expanded tables, or unassigned guests
+      if (dirtySet.size > 0 || unassignedCount > 0) {
+        const donorCandidates: Array<{ ti: number; rank: number }> = [];
+        for (const ti of unlockedTableIds) {
+          if (dirtySet.has(ti)) continue;
+          let elderlyAtT = 0;
+          let wcAtT = 0;
+          for (let gi = 0; gi < N; gi++) {
+            if (baselineTable[gi] === ti) {
+              if (gElderly[gi]) elderlyAtT++;
+              if (gWheelchair[gi]) wcAtT++;
+            }
+          }
+          const spare = tCap[ti] - baseCapCount[ti];
+          const warmthBonus = tDraught[ti] === 0 ? tWarmth[ti] * (needsWarmDonor ? 22 : 12) : -25;
+          const accessBonus = tWheelchair[ti] ? (needsWheelchairDonor ? 24 : 8) : 0;
+          const rank = spare * 16 + warmthBonus + accessBonus - elderlyAtT * 12 - wcAtT * 20;
+          donorCandidates.push({ ti, rank });
+        }
+        donorCandidates.sort((a, b) => b.rank - a.rank);
+
+        let dirtySpare = 0;
+        let nonExpandedDirty = 0;
+        for (const ti of dirtySet) {
+          dirtySpare += Math.max(0, tCap[ti] - baseCapCount[ti]);
+          if (!expandedSet.has(ti)) nonExpandedDirty++;
+        }
+        const desiredDonors =
+          expandedSet.size > 0 && nonExpandedDirty === 0
+            ? 0
+            : Math.min(4, Math.max(2, dirtySet.size));
+        for (
+          let k = 0;
+          k < donorCandidates.length && (k < desiredDonors || dirtySpare < unassignedCount);
+          k++
+        ) {
+          const dTi = donorCandidates[k].ti;
+          const dSpare = Math.max(0, tCap[dTi] - baseCapCount[dTi]);
+          if (k >= desiredDonors && dSpare === 0) continue;
+          dirtySet.add(dTi);
+          dirtySpare += dSpare;
+        }
+
+        // Guarantee at least one feasible accessible/warm table in dirtySet when needed
+        if (needsWheelchairDonor && !Array.from(dirtySet).some((ti) => tWheelchair[ti] === 1)) {
+          const bestWc = donorCandidates.find((d) => tWheelchair[d.ti] === 1);
+          if (bestWc) dirtySet.add(bestWc.ti);
+        }
+        if (needsWarmDonor && !Array.from(dirtySet).some((ti) => tDraught[ti] === 0)) {
+          const bestWarm = donorCandidates.find((d) => tDraught[d.ti] === 0);
+          if (bestWarm) dirtySet.add(bestWarm.ti);
+        }
+      }
+
+      // Freeze all guests seated at clean (non-dirty) unlocked tables
+      for (let gi = 0; gi < N; gi++) {
+        if (baseFixed[gi]) continue;
+        const ti = baselineTable[gi];
+        if (ti >= 0 && !tLocked[ti] && !dirtySet.has(ti)) {
+          repairPinnedTable[gi] = ti;
+        }
+      }
+
+      searchTableIds = unlockedTableIds.filter((ti) => dirtySet.has(ti));
+      searchAccessibleIds = searchTableIds.filter((ti) => tWheelchair[ti] === 1);
+      searchNonDraughtIds = searchTableIds.filter((ti) => tDraught[ti] === 0);
+    }
+  }
+
   const resetAllStateWithLocks = () => {
     for (let gi = 0; gi < N; gi++) {
       assignGuestState(gi, -1);
@@ -465,6 +670,15 @@ export function solveSeating(input: SolverInput): SolverOutput {
         if (gi === undefined || tableCount[ti] >= tCap[ti]) continue;
         assignGuestState(gi, ti);
         guestFixed[gi] = 1;
+      }
+    }
+    if (hasPreviousSeated) {
+      for (let gi = 0; gi < N; gi++) {
+        const pt = repairPinnedTable[gi];
+        if (pt >= 0 && !guestFixed[gi] && tableCount[pt] < tCap[pt]) {
+          assignGuestState(gi, pt);
+          guestFixed[gi] = 1;
+        }
       }
     }
   };
@@ -737,88 +951,13 @@ export function solveSeating(input: SolverInput): SolverOutput {
     resetAllStateWithLocks();
     const rng = mulberry32(seedValue);
 
-    const isRepairMode = Boolean(previousAssignments && stabilityPenaltyPerGuest > 0);
+    const isRepairModeRun = Boolean(previousAssignments && stabilityPenaltyPerGuest > 0);
 
-    if (isRepairMode && previousAssignments) {
-      // Surgical Repair initialization: load previousAssignments directly (filtering deleted/overcap tables)
-      for (const [tblId, gIds] of Object.entries(previousAssignments)) {
-        const ti = tableIdxById.get(tblId);
-        if (ti === undefined || tLocked[ti]) continue;
-        for (const gid of gIds) {
-          const gi = guestIdxById.get(gid);
-          if (gi === undefined || guestFixed[gi] || guestTable[gi] >= 0) continue;
-          if (tableCount[ti] >= tCap[ti]) continue;
-          assignGuestState(gi, ti);
-        }
-      }
-
-      // Collect dirty tables: violating tables, explicit conflictTableIds, and nearby donor tables
-      const dirtySet = new Set<number>();
-      let needsWheelchairDonor = false;
-      let needsWarmDonor = false;
-
-      for (const tid of conflictTableIds) {
-        const ti = tableIdxById.get(tid);
-        if (ti !== undefined && !tLocked[ti]) dirtySet.add(ti);
-      }
-      for (let gi = 0; gi < N; gi++) {
-        const ti = guestTable[gi];
-        if (ti < 0) {
-          if (gWheelchair[gi]) needsWheelchairDonor = true;
-          if (gElderly[gi]) needsWarmDonor = true;
-          continue;
-        }
-        if (gElderly[gi] === 1 && tDraught[ti] === 1 && !tLocked[ti]) {
-          dirtySet.add(ti);
-          needsWarmDonor = true;
-        }
-        if (gWheelchair[gi] === 1 && tWheelchair[ti] === 0 && !tLocked[ti]) {
-          dirtySet.add(ti);
-          needsWheelchairDonor = true;
-        }
-        for (const r of rivalSets[gi]) {
-          const tj = guestTable[r];
-          if (tj < 0) continue;
-          if (ti === tj || distMatrix[ti * T + tj] < 5.0) {
-            if (!tLocked[ti]) dirtySet.add(ti);
-            if (!tLocked[tj]) dirtySet.add(tj);
-          }
-        }
-      }
-
-      // Add 2..4 compatible donor tables (prefer spare slack, warm/accessible, and non-elderly/non-wc tables)
-      const donorCandidates: Array<{ ti: number; rank: number }> = [];
-      for (const ti of unlockedTableIds) {
-        if (dirtySet.has(ti)) continue;
-        let elderlyAtT = 0;
-        let wcAtT = 0;
-        for (let gi = 0; gi < N; gi++) {
-          if (guestTable[gi] === ti) {
-            if (gElderly[gi]) elderlyAtT++;
-            if (gWheelchair[gi]) wcAtT++;
-          }
-        }
-        const spare = tCap[ti] - tableCount[ti];
-        const warmthBonus = tDraught[ti] === 0 ? tWarmth[ti] * (needsWarmDonor ? 22 : 12) : -25;
-        const accessBonus = tWheelchair[ti] ? (needsWheelchairDonor ? 24 : 8) : 0;
-        const rank = spare * 16 + warmthBonus + accessBonus - elderlyAtT * 12 - wcAtT * 20;
-        donorCandidates.push({ ti, rank });
-      }
-      donorCandidates.sort((a, b) => b.rank - a.rank);
-      const donorCount = Math.min(4, Math.max(2, dirtySet.size));
-      for (let k = 0; k < donorCount && k < donorCandidates.length; k++) {
-        dirtySet.add(donorCandidates[k].ti);
-      }
-
-      // Ruin dirty + donor tables (keep all unaffected clean & locked tables intact)
+    if (isRepairModeRun && hasPreviousSeated) {
+      // Displaced guests = unlocked, unpinned guests (either unassigned or from dirty/donor tables)
       const displaced: number[] = [];
       for (let gi = 0; gi < N; gi++) {
-        if (guestFixed[gi]) continue;
-        const ti = guestTable[gi];
-        if (ti < 0 || dirtySet.has(ti)) {
-          if (ti >= 0) assignGuestState(gi, -1);
-          displaced.push(gi);
-        }
+        if (!guestFixed[gi]) displaced.push(gi);
       }
 
       // Group-aware constraint-first greedy repack of only displaced/unassigned guests
@@ -839,10 +978,10 @@ export function solveSeating(input: SolverInput): SolverOutput {
         const hasW = members.some((gi) => gWheelchair[gi]);
         const hasE = members.some((gi) => gElderly[gi]);
         const pool = hasW
-          ? accessibleTableIds
+          ? searchAccessibleIds
           : hasE
-          ? nonDraughtTableIds
-          : unlockedTableIds;
+          ? searchNonDraughtIds
+          : searchTableIds;
 
         let bestT = -1;
         let bestS = -Infinity;
@@ -864,10 +1003,10 @@ export function solveSeating(input: SolverInput): SolverOutput {
         }
         for (const gi of members) {
           const gPool = gWheelchair[gi]
-            ? accessibleTableIds
+            ? searchAccessibleIds
             : gElderly[gi]
-            ? nonDraughtTableIds
-            : unlockedTableIds;
+            ? searchNonDraughtIds
+            : searchTableIds;
           let bT = -1;
           let bS = -Infinity;
           for (const ti of gPool) {
@@ -977,9 +1116,9 @@ export function solveSeating(input: SolverInput): SolverOutput {
     const bestSeedGuestTable = new Int32Array(guestTable);
 
     const runTargetedLNS = () => {
-      if (unlockedTableIds.length < 3) return;
+      if (searchTableIds.length < 3) return;
       const tableRank: Array<{ ti: number; priority: number }> = [];
-      for (const ti of unlockedTableIds) {
+      for (const ti of searchTableIds) {
         const mems = getUnlockedGuestsAtTable(ti);
         let util = 0;
         let hasRegularOnVipSeat = false;
@@ -1007,7 +1146,7 @@ export function solveSeating(input: SolverInput): SolverOutput {
       }
 
       tableRank.sort((a, b) => b.priority - a.priority);
-      const ruinCount = Math.min(4, unlockedTableIds.length);
+      const ruinCount = Math.min(4, searchTableIds.length);
       const ruinedSet = new Set(tableRank.slice(0, ruinCount).map((x) => x.ti));
 
       const poolGuests: number[] = [];
@@ -1049,7 +1188,7 @@ export function solveSeating(input: SolverInput): SolverOutput {
         if (grp >= 0 && mems.length > 1) {
           let bestT = -1;
           let bestS = -Infinity;
-          for (const ti of unlockedTableIds) {
+          for (const ti of searchTableIds) {
             if (tCap[ti] - tableCount[ti] < mems.length) continue;
             if (!isHardFeasibleAtTable(mems, ti)) continue;
             let sc = w.familyCohesion;
@@ -1068,7 +1207,7 @@ export function solveSeating(input: SolverInput): SolverOutput {
         for (const gi of mems) {
           let bestT = -1;
           let bestS = -Infinity;
-          for (const ti of unlockedTableIds) {
+          for (const ti of searchTableIds) {
             if (tableCount[ti] >= tCap[ti]) continue;
             if (!isHardFeasibleAtTable([gi], ti)) continue;
             const sameGrpBonus =
@@ -1103,14 +1242,14 @@ export function solveSeating(input: SolverInput): SolverOutput {
       }
     };
 
-    if (unlockedTableIds.length >= 2 && N >= 2) {
+    if (searchTableIds.length >= 2 && N >= 2) {
       unlockedGuestIndices.length = 0;
       for (let gi = 0; gi < N; gi++) {
         if (!guestFixed[gi]) unlockedGuestIndices.push(gi);
       }
 
-      const MAX_ITERS = isRepairMode ? 900 : 9_000;
-      let temp = isRepairMode ? 140 : 240;
+      const MAX_ITERS = isRepairModeRun ? 900 : 9_000;
+      let temp = isRepairModeRun ? 140 : 240;
       const cooling = Math.pow(0.5 / temp, 1 / MAX_ITERS);
 
       for (let iter = 0; iter < MAX_ITERS; iter++) {
@@ -1140,10 +1279,10 @@ export function solveSeating(input: SolverInput): SolverOutput {
           const hasW = grpA >= 0 ? grpHasWheelchair[grpA] : gWheelchair[g1];
           const hasE = grpA >= 0 ? grpHasElderly[grpA] : gElderly[g1];
           const feasibleTargets = hasW
-            ? accessibleTableIds
+            ? searchAccessibleIds
             : hasE
-            ? nonDraughtTableIds
-            : unlockedTableIds;
+            ? searchNonDraughtIds
+            : searchTableIds;
           if (feasibleTargets.length === 0) continue;
 
           tB = feasibleTargets[Math.floor(rng() * feasibleTargets.length)];
@@ -1195,10 +1334,10 @@ export function solveSeating(input: SolverInput): SolverOutput {
           const hasW = grpA >= 0 ? grpHasWheelchair[grpA] : gWheelchair[g1];
           const hasE = grpA >= 0 ? grpHasElderly[grpA] : gElderly[g1];
           const feasibleTargets = hasW
-            ? accessibleTableIds
+            ? searchAccessibleIds
             : hasE
-            ? nonDraughtTableIds
-            : unlockedTableIds;
+            ? searchNonDraughtIds
+            : searchTableIds;
           if (feasibleTargets.length === 0) continue;
 
           tB = feasibleTargets[Math.floor(rng() * feasibleTargets.length)];
@@ -1206,8 +1345,8 @@ export function solveSeating(input: SolverInput): SolverOutput {
           const ignoreSet = new Set(listA);
           if (!isHardFeasibleAtTable(listA, tB, ignoreSet)) continue;
         } else {
-          tA = unlockedTableIds[Math.floor(rng() * unlockedTableIds.length)];
-          tB = unlockedTableIds[Math.floor(rng() * unlockedTableIds.length)];
+          tA = searchTableIds[Math.floor(rng() * searchTableIds.length)];
+          tB = searchTableIds[Math.floor(rng() * searchTableIds.length)];
           if (tA === tB) continue;
           listA = getUnlockedGuestsAtTable(tA);
           listB = getUnlockedGuestsAtTable(tB);
@@ -1310,13 +1449,13 @@ export function solveSeating(input: SolverInput): SolverOutput {
     let improved = false;
     let stepAImproved = false;
 
-    // A. All Whole-Table Swaps (every pair of unlocked tables i < j)
-    if (unlockedTableIds.length >= 2) {
+    // A. All Whole-Table Swaps (every pair of active search tables i < j)
+    if (searchTableIds.length >= 2) {
       const tblGuests = buildTableGuests();
-      for (let a = 0; a < unlockedTableIds.length; a++) {
-        const tA = unlockedTableIds[a];
-        for (let b = a + 1; b < unlockedTableIds.length; b++) {
-          const tB = unlockedTableIds[b];
+      for (let a = 0; a < searchTableIds.length; a++) {
+        const tA = searchTableIds[a];
+        for (let b = a + 1; b < searchTableIds.length; b++) {
+          const tB = searchTableIds[b];
           const listA = tblGuests[tA];
           const listB = tblGuests[tB];
           if (listA.length === 0 && listB.length === 0) continue;
@@ -1402,10 +1541,10 @@ export function solveSeating(input: SolverInput): SolverOutput {
       }
     }
 
-    // C. 1-Opt Slack Relocation (only when at least 1 unlocked table has open seats)
+    // C. 1-Opt Slack Relocation (only when at least 1 active search table has open seats)
     if (
       performance.now() - startTime < 260 &&
-      unlockedTableIds.some((tid) => tCap[tid] > tableCount[tid])
+      searchTableIds.some((tid) => tCap[tid] > tableCount[tid])
     ) {
       const chunks = buildFamilyChunks();
       for (const cA of chunks) {
@@ -1417,7 +1556,7 @@ export function solveSeating(input: SolverInput): SolverOutput {
         let bestDelta = EPS;
         let bestHardDelta = 0;
 
-        for (const tB of unlockedTableIds) {
+        for (const tB of searchTableIds) {
           if (tB === tA) continue;
           if (tCap[tB] - tableCount[tB] < listA.length) continue;
 
@@ -1550,6 +1689,7 @@ export function solveSeating(input: SolverInput): SolverOutput {
   return {
     assignments,
     unassignedGuestIds,
+    ...(expandedTables.length > 0 ? { expandedTables } : {}),
     result: {
       totalScore: Math.round(curScore),
       hardViolations,

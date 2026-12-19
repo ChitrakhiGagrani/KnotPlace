@@ -802,15 +802,29 @@ export const PropertiesPanel: React.FC = () => {
             {/* Live Spatial Metrics Card */}
             {singleTableMetrics && (
               <div className={`${DARK_CARD} space-y-2.5`}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                     Spatial Metrics
                   </span>
-                  {singleTableMetrics.inDraughtZone && (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                      Draught Zone
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                        singleTableMetrics.wheelchairAccessible
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                      }`}
+                    >
+                      <Accessibility className="w-3 h-3" />
+                      {singleTableMetrics.wheelchairAccessible
+                        ? `Accessible (${singleTableMetrics.minClearanceMeters.toFixed(1)}m)`
+                        : `Tight Aisle (${singleTableMetrics.minClearanceMeters.toFixed(1)}m)`}
                     </span>
-                  )}
+                    {singleTableMetrics.inDraughtZone && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                        Draught Zone
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2 text-[11.5px] tabular-nums">

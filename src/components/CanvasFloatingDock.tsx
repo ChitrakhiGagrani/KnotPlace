@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Compass,
   Flame,
   Grid3x3,
   HelpCircle,
@@ -30,6 +31,7 @@ export const CanvasFloatingDock: React.FC = () => {
   const triggerFit2D = useVenueStore((s) => s.triggerFit2D);
   const undo = useVenueStore((s) => s.undo);
   const redo = useVenueStore((s) => s.redo);
+  const openStudioTour = useVenueStore((s) => s.openStudioTour);
 
   const heatmapMode = useGuestStore((s) => s.heatmapMode);
   const setHeatmapMode = useGuestStore((s) => s.setHeatmapMode);
@@ -81,6 +83,19 @@ export const CanvasFloatingDock: React.FC = () => {
               <kbd className="px-1 py-0.2 rounded bg-white/[0.08] text-[10px]">Ctrl+Z/Y</kbd> Undo/Redo •{' '}
               <kbd className="px-1 py-0.2 rounded bg-white/[0.08] text-[10px]">Ctrl+D</kbd> Duplicate
             </p>
+          </div>
+          <div className="pt-2 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => {
+                setHelpOpen(false);
+                openStudioTour();
+              }}
+              className="w-full py-1.5 px-2.5 rounded-lg bg-[#E5B869]/15 hover:bg-[#E5B869]/25 border border-[#E5B869]/35 text-[#E5B869] font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Replay Interactive Tour</span>
+            </button>
           </div>
         </div>
       )}

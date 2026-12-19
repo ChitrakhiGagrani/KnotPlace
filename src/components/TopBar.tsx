@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   Box,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -26,13 +28,18 @@ import {
   Square,
   Trash2,
   Upload,
+  Users,
   Wand2,
   Wind,
   Wrench,
   Zap,
 } from 'lucide-react';
 import { useVenueStore } from '../store/venueStore';
-import { computeVenueLayoutSignature, useGuestStore } from '../store/guestStore';
+import {
+  computeVenueLayoutSignature,
+  shouldShowSurgicalRepair,
+  useGuestStore,
+} from '../store/guestStore';
 import { lintSeatingLayout } from '../engine/conflictLinter';
 import {
   exportSeatingDirectoryCsv,
@@ -54,7 +61,8 @@ export const TopBar: React.FC = () => {
   const [venueMenuOpen, setVenueMenuOpen] = useState(false);
   const [importSubOpen, setImportSubOpen] = useState(false);
   const [exportSubOpen, setExportSubOpen] = useState(false);
-  const [chaosOpen, setChaosOpen] = useState(false);
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
+  const [simulateOpen, setSimulateOpen] = useState(false);
   const [cloudMenuOpen, setCloudMenuOpen] = useState(false);
   const [endpointDraft, setEndpointDraft] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -72,6 +80,8 @@ export const TopBar: React.FC = () => {
   const setThermalConfig = useVenueStore((s) => s.setThermalConfig);
   const resetEnvironment = useVenueStore((s) => s.resetEnvironment);
   const openDemoTour = useVenueStore((s) => s.openDemoTour);
+  const openStudioTour = useVenueStore((s) => s.openStudioTour);
+  const setScanRoomOpen = useVenueStore((s) => s.setScanRoomOpen);
   const toggleInspectorOpen = useVenueStore((s) => s.toggleInspectorOpen);
   const isInspectorOpen = useVenueStore((s) => s.isInspectorOpen);
   const showToast = useVenueStore((s) => s.showToast);
@@ -119,7 +129,8 @@ export const TopBar: React.FC = () => {
     const onOutside = (e: MouseEvent) => {
       if (topBarRef.current && !topBarRef.current.contains(e.target as Node)) {
         setVenueMenuOpen(false);
-        setChaosOpen(false);
+        setStatusPopoverOpen(false);
+        setSimulateOpen(false);
         setCloudMenuOpen(false);
       }
     };
@@ -132,7 +143,6 @@ export const TopBar: React.FC = () => {
     (acc, t) => acc + (assignments[t.id]?.length ?? 0),
     0
   );
-  const spareSeats = Math.max(0, totalSeats - liveSeatedCount);
   const isLayoutStale =
     Boolean(lastResult) &&
     Boolean(lastSolvedSignature) &&
@@ -168,11 +178,15 @@ export const TopBar: React.FC = () => {
     [lintReport.conflicts]
   );
 
-  const showRepairButton =
-    lintReport.totalHardConflicts > 0 || (unassignedGuestIds.length > 0 && spareSeats > 0);
+  const showRepairButton = shouldShowSurgicalRepair({
+    seatedCount: liveSeatedCount,
+    overflowCount: lintReport.overflowCount,
+    conflictCount: lintReport.totalHardConflicts,
+    isLayoutDirty: isLayoutStale,
+  });
 
   const handleFailElderlyHeater = () => {
-    setChaosOpen(false);
+    setSimulateOpen(false);
     dismissSolverSummary();
     const activeHeaters = venue.fixtures.filter(
       (f) => f.type === 'heater' && f.enabled !== false
@@ -206,7 +220,7 @@ export const TopBar: React.FC = () => {
   };
 
   const handleWinterGale = () => {
-    setChaosOpen(false);
+    setSimulateOpen(false);
     dismissSolverSummary();
     if (isGaleActive) {
       setThermalConfig({ windMultiplier: 1.0, outsideTempC: 7.0 });
@@ -226,7 +240,7 @@ export const TopBar: React.FC = () => {
   };
 
   const handleRemoveTableOverflow = () => {
-    setChaosOpen(false);
+    setSimulateOpen(false);
     dismissSolverSummary();
     const occupiedUnlocked = venue.tables.find(
       (t) => !t.isLocked && (assignments[t.id]?.length ?? 0) > 0
@@ -246,7 +260,7 @@ export const TopBar: React.FC = () => {
   };
 
   const handleResetEnvironment = () => {
-    setChaosOpen(false);
+    setSimulateOpen(false);
     dismissSolverSummary();
     resetEnvironment();
     showToast('Environment reset: 7.0°C outside, all heaters active.', 'info');
@@ -321,32 +335,40 @@ export const TopBar: React.FC = () => {
         { id: '3d', label: '3D', icon: <Box className="w-3 h-3" /> },
       ];
 
+  const closeAllMenus = () => {
+    setVenueMenuOpen(false);
+    setStatusPopoverOpen(false);
+    setSimulateOpen(false);
+    setCloudMenuOpen(false);
+  };
+
   return (
     <header
       ref={topBarRef}
-      className="h-[52px] px-2 sm:px-3 min-[1440px]:px-4 flex items-center justify-between gap-1.5 sm:gap-2 min-[1440px]:gap-4 border-b border-white/[0.08] bg-[#0B0E14]/95 text-zinc-200 z-30 shrink-0 select-none overflow-visible"
+      className="h-13 px-2.5 sm:px-3 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0B0E14]/95 text-zinc-200 z-30 shrink-0 select-none overflow-visible"
     >
-      {/* LEFT ZONE: Home Link + Brand + Venue & File Menu + Capacity Pill */}
-      <div className="flex-1 md:flex-initial min-w-0 flex items-center gap-1 sm:gap-1.5 min-[1440px]:gap-2">
+      {/* LEFT ZONE: Compact Home + Brand & Venue Dropdown */}
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 md:flex-initial">
         <Link
           to="/"
-          title="Back to KnotPlace Home"
-          aria-label="Back to KnotPlace Home"
-          className="h-7 px-1.5 min-[1440px]:px-2 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-400 hover:text-zinc-100 flex items-center gap-1 text-[11px] font-medium transition-colors shrink-0"
+          title="Back to Home"
+          aria-label="Back to Home"
+          className="h-8 w-8 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span className="hidden min-[1440px]:inline">Home</span>
         </Link>
 
-        <div className="relative min-w-0">
+        <div className="relative min-w-0 max-w-[190px]">
           <button
             type="button"
+            data-tour="venue-menu"
             onClick={() => {
-              setVenueMenuOpen((v) => !v);
-              setChaosOpen(false);
+              const next = !venueMenuOpen;
+              closeAllMenus();
+              setVenueMenuOpen(next);
             }}
-            className="flex items-center gap-1.5 sm:gap-2 pr-1 sm:pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer min-w-0 max-w-full"
-            title="Venue Presets, Import, Export & Reset"
+            className="flex items-center gap-1.5 pr-1.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer min-w-0 max-w-full"
+            title="Venue Presets, Room Scan, Import & Export"
           >
             <img
               src="/images/logo-mark.png"
@@ -355,10 +377,10 @@ export const TopBar: React.FC = () => {
             />
             <div className="flex items-center gap-1 text-left min-w-0">
               <div className="flex flex-col leading-tight min-w-0">
-                <span className="hidden sm:inline text-[12px] font-semibold text-zinc-100 tracking-tight truncate">
+                <span className="hidden sm:block text-[12px] font-semibold text-zinc-100 tracking-tight truncate">
                   KnotPlace
                 </span>
-                <span className="text-[11px] sm:text-[10px] font-medium sm:font-normal text-zinc-200 sm:text-zinc-400 truncate sm:max-w-[115px] min-[1440px]:max-w-[180px]">
+                <span className="text-[11px] sm:text-[10px] font-medium sm:font-normal text-zinc-200 sm:text-zinc-400 truncate">
                   {venue.name}
                 </span>
               </div>
@@ -368,7 +390,7 @@ export const TopBar: React.FC = () => {
 
           {venueMenuOpen && (
             <div className="absolute left-0 top-full mt-2 w-72 rounded-xl bg-[#11141C]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl py-1.5 z-50 text-xs">
-              <div className="px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
                 <Layers className="w-3 h-3 text-[#E5B869]" />
                 Load Starter Preset
               </div>
@@ -390,6 +412,27 @@ export const TopBar: React.FC = () => {
               ))}
 
               <div className="my-1.5 border-t border-white/[0.08]" />
+
+              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Room &amp; File
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setVenueMenuOpen(false);
+                  setScanRoomOpen(true);
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Camera className="w-3.5 h-3.5 text-[#E5B869]" />
+                  <span>Scan Room (Camera / Photo)</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#E5B869]/15 border border-[#E5B869]/40 text-[#E5B869] text-[9.5px] font-bold tracking-wide shrink-0">
+                  AI
+                </span>
+              </button>
 
               <div
                 className="relative"
@@ -523,18 +566,14 @@ export const TopBar: React.FC = () => {
           className="hidden"
           onChange={handleImportChange}
         />
-
-        <span className="hidden min-[1360px]:inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium bg-white/[0.04] border border-white/[0.08] text-zinc-400 tabular-nums whitespace-nowrap">
-          {totalSeats} Seats
-          <span className="hidden min-[1540px]:inline">
-            • {venue.hall.width}×{venue.hall.length}m
-          </span>
-        </span>
       </div>
 
-      {/* CENTER ZONE: View Switcher + Command Search Trigger */}
-      <div className="shrink-0 md:shrink md:flex-1 flex items-center justify-center gap-1.5 min-[1440px]:gap-2 md:min-w-0">
-        <div className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.08] shrink-0">
+      {/* CENTER ZONE: View Switcher + Compact Search + Live Health/Status Pill */}
+      <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+        <div
+          data-tour="view-switcher"
+          className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.08] shrink-0"
+        >
           {viewModes.map((m) => {
             const active = viewMode === m.id;
             return (
@@ -542,7 +581,7 @@ export const TopBar: React.FC = () => {
                 key={m.id}
                 type="button"
                 onClick={() => setViewMode(m.id)}
-                className={`flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   active
                     ? 'bg-white/[0.12] text-[#E5B869]'
                     : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
@@ -555,97 +594,175 @@ export const TopBar: React.FC = () => {
           })}
         </div>
 
-        <div className="hidden md:block">
+        <div className="hidden md:block shrink-0">
           <GuestSearchBar />
         </div>
 
-        <button
-          type="button"
-          onClick={openDemoTour}
-          title="Launch 4-step interactive Judge Demo Walkthrough"
-          className="hidden min-[1280px]:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-[#E5B869]/12 hover:bg-[#E5B869]/22 border border-[#E5B869]/35 text-[#E5B869] transition-colors cursor-pointer shrink-0"
+        {/* Compact Health / Status Pill with Breakdown Popover */}
+        <div
+          className="relative shrink-0"
+          onMouseEnter={() => {
+            if (!isCompact) setStatusPopoverOpen(true);
+          }}
+          onMouseLeave={() => {
+            if (!isCompact) setStatusPopoverOpen(false);
+          }}
         >
-          <Play className="w-3 h-3 fill-current" />
-          <span>Demo</span>
-        </button>
-      </div>
-
-      {/* RIGHT ZONE: Split Status Pill + Quick RSVP + Chaos + Repair + Auto-Seat */}
-      <div className="shrink-0 flex items-center gap-1.5 min-[1440px]:gap-2">
-        {/* Unified Split Status Pill */}
-        <div className="inline-flex items-center rounded-lg bg-white/[0.04] border border-white/[0.08] overflow-hidden text-xs shrink-0">
           <button
             type="button"
-            onClick={() => setGuestModalOpen(true)}
-            title={
-              isLayoutStale
-                ? 'Manage guests (layout modified since last solve)'
-                : 'Open Guest Manager'
-            }
-            className="px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] text-zinc-200 font-medium tabular-nums transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
+            onClick={() => {
+              const next = !statusPopoverOpen;
+              closeAllMenus();
+              setStatusPopoverOpen(next);
+            }}
+            title="View seating, conflict, and overflow summary"
+            className="h-8 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium tabular-nums transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
           >
-            <span>
-              <span className="hidden sm:inline">Seated </span>
+            {lintReport.totalHardConflicts === 0 && lintReport.overflowCount === 0 ? (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+            ) : (
+              <span
+                className={`sm:hidden w-1.5 h-1.5 rounded-full shrink-0 ${
+                  lintReport.totalHardConflicts > 0 ? 'bg-rose-500 animate-pulse' : 'bg-amber-400'
+                }`}
+              />
+            )}
+            <span className="text-zinc-200">
               {liveSeatedCount}/{guestCount}
             </span>
             {isLayoutStale && (
               <span
-                className="w-1.5 h-1.5 rounded-full bg-[#E5B869]"
+                className="w-1.5 h-1.5 rounded-full bg-[#E5B869] shrink-0"
                 title="Layout modified since last solve"
               />
             )}
-          </button>
-
-          <div className="hidden md:block w-px h-4 bg-white/[0.08]" />
-
-          <button
-            type="button"
-            onClick={() =>
-              setConflictDrawerOpen(
-                true,
-                lintReport.totalHardConflicts === 0 && lintReport.overflowCount > 0
-                  ? 'overflow'
-                  : 'conflicts'
-              )
-            }
-            title="Inspect live constraint conflicts and unassigned overflow guests"
-            className="hidden md:flex px-2 min-[1440px]:px-2.5 py-1.5 hover:bg-white/[0.08] font-medium tabular-nums transition-colors cursor-pointer items-center gap-1.5 whitespace-nowrap"
-          >
-            {lintReport.totalHardConflicts > 0 ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
-                <span className="text-rose-400 font-semibold">
-                  {lintReport.totalHardConflicts} Conflicts
-                </span>
-                {lintReport.overflowCount > 0 && (
-                  <span className="text-amber-300 text-[11px] font-medium">
-                    • {lintReport.overflowCount} Ovfl
-                  </span>
-                )}
-              </>
-            ) : lintReport.overflowCount > 0 ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-                <span className="text-amber-300 font-medium">
-                  {lintReport.overflowCount} Overflow
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                <span className="text-zinc-300">0 Conflicts</span>
-              </>
+            {lintReport.totalHardConflicts > 0 && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/35 text-rose-300 text-[10.5px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                {lintReport.totalHardConflicts}
+              </span>
+            )}
+            {lintReport.overflowCount > 0 && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10.5px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                {lintReport.overflowCount}
+              </span>
             )}
           </button>
-        </div>
 
-        {/* Mobile Optional Info / Inspector Drawer Button */}
+          {statusPopoverOpen && (
+            <div className="absolute right-0 md:left-1/2 md:-translate-x-1/2 top-full mt-1.5 w-64 rounded-xl bg-[#141720]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl p-3 z-50 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Seating Health
+                </span>
+                <span className="text-[10.5px] text-zinc-500 tabular-nums">
+                  {totalSeats} total seats
+                </span>
+              </div>
+
+              <div className="space-y-1.5 text-[11.5px]">
+                <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-white/[0.03]">
+                  <span className="text-zinc-300">Seated Guests</span>
+                  <span className="font-semibold text-zinc-100 tabular-nums">
+                    {liveSeatedCount}/{guestCount}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-white/[0.03]">
+                  <span className="text-zinc-300">Conflicts</span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      lintReport.totalHardConflicts > 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {lintReport.totalHardConflicts}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-white/[0.03]">
+                  <span className="text-zinc-300">Overflow</span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      lintReport.overflowCount > 0 ? 'text-amber-300' : 'text-zinc-400'
+                    }`}
+                  >
+                    {lintReport.overflowCount}
+                  </span>
+                </div>
+              </div>
+
+              {showRepairButton && (
+                <button
+                  type="button"
+                  disabled={isSolving || venue.tables.length === 0}
+                  onClick={() => {
+                    setStatusPopoverOpen(false);
+                    runSurgicalRepair(venue, {
+                      thermalConfig,
+                      conflictTableIds,
+                      violationsBefore: lintReport.totalHardConflicts,
+                    });
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-600 text-[11px] font-semibold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>Run Surgical Repair</span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusPopoverOpen(false);
+                    setGuestModalOpen(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#E5B869]" />
+                  Guests
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusPopoverOpen(false);
+                    setConflictDrawerOpen(
+                      true,
+                      lintReport.totalHardConflicts === 0 && lintReport.overflowCount > 0
+                        ? 'overflow'
+                        : 'conflicts'
+                    );
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                  Issues
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* RIGHT ZONE: Mobile Tools | Cloud + Simulate + RSVP + Conditional Repair + Auto-Seat */}
+      <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+        {/* Mobile Camera Scan Button (< 768px) */}
+        <button
+          type="button"
+          onClick={() => setScanRoomOpen(true)}
+          title="Scan Room (Camera / Photo)"
+          aria-label="Scan Room"
+          className="md:hidden h-8 w-8 rounded-lg border bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#E5B869] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          <Camera className="w-3.5 h-3.5" />
+        </button>
+
+        {/* Mobile Optional Info / Inspector Drawer Button (< 768px) */}
         <button
           type="button"
           onClick={toggleInspectorOpen}
           title={isInspectorOpen ? 'Hide Hall Info' : 'Show Hall Info'}
           aria-label="Toggle Hall Info"
-          className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+          className={`md:hidden h-8 w-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
             isInspectorOpen
               ? 'bg-[#E5B869]/15 border-[#E5B869]/45 text-[#E5B869]'
               : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
@@ -655,13 +772,14 @@ export const TopBar: React.FC = () => {
         </button>
 
         {/* Cloud Sync / LocalStack AWS Pill */}
-        <div className="relative hidden md:block">
+        <div className="relative hidden md:block shrink-0">
           <button
             type="button"
+            data-tour="cloud-sync"
             onClick={() => {
-              setCloudMenuOpen((v) => !v);
-              setVenueMenuOpen(false);
-              setChaosOpen(false);
+              const next = !cloudMenuOpen;
+              closeAllMenus();
+              setCloudMenuOpen(next);
             }}
             title={
               cloudPlanId
@@ -672,7 +790,7 @@ export const TopBar: React.FC = () => {
                 ? `AWS / LocalStack endpoint connected (${apiEndpoint})`
                 : 'Local Browser Mode — Click to connect LocalStack or AWS API Gateway'
             }
-            className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`h-8 max-w-[110px] px-2 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               cloudSyncStatus === 'error'
                 ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
                 : cloudPlanId && isCloudViewOnly
@@ -691,7 +809,7 @@ export const TopBar: React.FC = () => {
             ) : (
               <Cloud className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span className="hidden min-[1360px]:inline-block max-w-[120px] truncate font-mono text-[10.5px]">
+            <span className="truncate font-mono text-[10.5px]">
               {isRsvpRunning
                 ? rsvpStage || 'Repairing...'
                 : cloudSyncStatus === 'syncing'
@@ -712,9 +830,7 @@ export const TopBar: React.FC = () => {
             <div className="absolute right-0 mt-1.5 w-80 bg-[#141720]/98 backdrop-blur-xl rounded-xl border border-white/[0.1] shadow-2xl p-3 z-50 space-y-2.5 text-zinc-200">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-zinc-100">
-                    AWS Serverless Sync
-                  </p>
+                  <p className="text-xs font-semibold text-zinc-100">AWS Serverless Sync</p>
                   <p className="text-[10.5px] text-zinc-400">
                     {apiEndpoint
                       ? cloudBackend === 'localstack'
@@ -783,7 +899,8 @@ export const TopBar: React.FC = () => {
               {cloudPlanId && isCloudViewOnly ? (
                 <div className="space-y-2">
                   <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-amber-200">
-                    Read-only shared plan (no edit token in this browser). Fork it to save edits or run Step Functions repair.
+                    Read-only shared plan (no edit token in this browser). Fork it to save edits or
+                    run Step Functions repair.
                   </div>
                   <button
                     type="button"
@@ -826,7 +943,10 @@ export const TopBar: React.FC = () => {
                     } catch {
                       // clipboard optional
                     }
-                    showToast(`Saved plan ${res.planId} (v${res.version}) to DynamoDB & copied share link.`, 'info');
+                    showToast(
+                      `Saved plan ${res.planId} (v${res.version}) to DynamoDB & copied share link.`,
+                      'info'
+                    );
                   }}
                   className="w-full py-2 px-3 rounded-lg bg-[#E5B869] hover:bg-[#d8a754] text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
                 >
@@ -883,39 +1003,66 @@ export const TopBar: React.FC = () => {
           )}
         </div>
 
-        {/* + Quick RSVP */}
-        <button
-          type="button"
-          onClick={() => setQuickRsvpOpen(true)}
-          title="Parse WhatsApp RSVP messages into guest families"
-          className="hidden md:flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <MessageSquarePlus className="w-3.5 h-3.5 text-zinc-400" />
-          <span>+ Quick RSVP</span>
-        </button>
-
-        {/* Chaos Stress-Test Dropdown */}
+        {/* Combined Simulate Dropdown: Guided Demo + Chaos Scenarios */}
         <div className="relative shrink-0 hidden md:block">
           <button
             type="button"
             onClick={() => {
-              setChaosOpen((v) => !v);
-              setVenueMenuOpen(false);
+              const next = !simulateOpen;
+              closeAllMenus();
+              setSimulateOpen(next);
             }}
-            title="Live wedding chaos stress tests"
-            className={`flex items-center gap-1 px-2 min-[1440px]:px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+            title="Guided Demo Walkthrough & Chaos Scenarios"
+            className={`h-8 flex items-center gap-1 px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               isGaleActive || disabledHeatersCount > 0
                 ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
+                : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
             }`}
           >
-            <Zap className="w-3.5 h-3.5 text-zinc-400" />
-            <span>Chaos</span>
-            <ChevronDown className="w-3 h-3 text-zinc-500" />
+            <Zap className="w-3.5 h-3.5 text-[#E5B869]" />
+            <span>Simulate</span>
+            <ChevronDown className="w-3 h-3 text-zinc-400" />
           </button>
 
-          {chaosOpen && (
+          {simulateOpen && (
             <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-[#11141C]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl py-1.5 z-50 text-xs">
+              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Guided Demo
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimulateOpen(false);
+                  openDemoTour();
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-[#E5B869] font-medium cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                  <span>4-Step Interactive Tour</span>
+                </span>
+                <span className="text-[10px] text-zinc-400">Walkthrough</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimulateOpen(false);
+                  openStudioTour();
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 text-zinc-200 font-medium cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Eye className="w-3.5 h-3.5 text-[#E5B869] shrink-0" />
+                  <span>Replay Spotlight Tour</span>
+                </span>
+                <span className="text-[10px] text-zinc-400">5 steps</span>
+              </button>
+
+              <div className="my-1.5 border-t border-white/[0.08]" />
+
+              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Chaos Scenarios
+              </div>
               <button
                 type="button"
                 onClick={handleFailElderlyHeater}
@@ -958,7 +1105,9 @@ export const TopBar: React.FC = () => {
                   <span>Remove 1 Table (Overflow Stress)</span>
                 </span>
               </button>
+
               <div className="my-1 border-t border-white/[0.08]" />
+
               <button
                 type="button"
                 onClick={handleResetEnvironment}
@@ -970,6 +1119,18 @@ export const TopBar: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* + RSVP */}
+        <button
+          type="button"
+          data-tour="rsvp-action"
+          onClick={() => setQuickRsvpOpen(true)}
+          title="Parse WhatsApp RSVP messages into guest families"
+          className="hidden md:flex h-8 items-center gap-1 px-2.5 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+        >
+          <MessageSquarePlus className="w-3.5 h-3.5 text-zinc-400" />
+          <span>+ RSVP</span>
+        </button>
 
         {/* Conditional Crimson Surgical Repair CTA */}
         {showRepairButton && (
@@ -984,27 +1145,28 @@ export const TopBar: React.FC = () => {
               })
             }
             title="Repair only violating/overflow tables while preserving unaffected guests"
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="hidden md:flex h-8 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow-sm disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span>Surgical Repair</span>
           </button>
         )}
 
-        {/* Primary Champagne Gold CTA: Auto-Seat Guests */}
+        {/* Primary Champagne Gold CTA: Auto-Seat */}
         <button
           type="button"
+          data-tour="auto-seat"
           disabled={isSolving || venue.tables.length === 0}
           onClick={() => runAutoSeat(venue, thermalConfig)}
           title="Run Simulated Annealing solver in Web Worker"
-          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#E5B869] to-[#D4A353] hover:brightness-105 text-[#090B10] shadow-sm disabled:opacity-50 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+          className="hidden md:flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#E5B869] to-[#D4A353] hover:brightness-105 text-[#090B10] shadow-sm disabled:opacity-50 transition-all cursor-pointer shrink-0 whitespace-nowrap"
         >
           {isSolving ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
           ) : (
             <Wand2 className="w-3.5 h-3.5 shrink-0" />
           )}
-          <span>{isSolving ? 'Solving...' : 'Auto-Seat Guests'}</span>
+          <span>{isSolving ? 'Solving...' : 'Auto-Seat'}</span>
         </button>
       </div>
     </header>

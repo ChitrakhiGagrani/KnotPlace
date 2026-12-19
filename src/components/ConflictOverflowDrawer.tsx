@@ -13,7 +13,11 @@ import {
   X,
 } from 'lucide-react';
 import { useVenueStore } from '../store/venueStore';
-import { useGuestStore } from '../store/guestStore';
+import {
+  computeVenueLayoutSignature,
+  shouldShowSurgicalRepair,
+  useGuestStore,
+} from '../store/guestStore';
 import { evaluateVenueTables } from '../engine/spatialScore';
 import { ConflictItem, lintSeatingLayout } from '../engine/conflictLinter';
 import { Guest, GuestTag } from '../types/guests';
@@ -56,8 +60,19 @@ export const ConflictOverflowDrawer: React.FC = () => {
   const isSolving = useGuestStore((s) => s.isSolving);
   const seatGuestsAtTable = useGuestStore((s) => s.seatGuestsAtTable);
   const runSurgicalRepair = useGuestStore((s) => s.runSurgicalRepair);
+  const lastResult = useGuestStore((s) => s.lastResult);
+  const lastSolvedSignature = useGuestStore((s) => s.lastSolvedSignature);
   const highlightOverflowGroupId = useGuestStore((s) => s.highlightOverflowGroupId);
   const setQuickRsvpOpen = useGuestStore((s) => s.setQuickRsvpOpen);
+
+  const liveSeatedCount = useMemo(
+    () => venue.tables.reduce((sum, t) => sum + (assignments[t.id]?.length ?? 0), 0),
+    [venue.tables, assignments]
+  );
+  const isLayoutStale =
+    Boolean(lastResult) &&
+    Boolean(lastSolvedSignature) &&
+    computeVenueLayoutSignature(venue) !== lastSolvedSignature;
 
   const metricsMap = useMemo(
     () => evaluateVenueTables(venue, thermalConfig),
@@ -120,18 +135,15 @@ export const ConflictOverflowDrawer: React.FC = () => {
     });
   }, [unassignedGuestIds, guests, groups]);
 
-  const spareSeatsTotal = useMemo(
-    () =>
-      venue.tables.reduce(
-        (sum, t) => sum + Math.max(0, t.capacity - (assignments[t.id]?.length ?? 0)),
-        0
-      ),
-    [venue.tables, assignments]
-  );
-
   if (!isOpen) return null;
 
   const conflictTableIds = Array.from(new Set(tableConflicts.flatMap((c) => c.tableIds)));
+  const showRepairFooter = shouldShowSurgicalRepair({
+    seatedCount: liveSeatedCount,
+    overflowCount: lintReport.overflowCount,
+    conflictCount: lintReport.totalHardConflicts,
+    isLayoutDirty: isLayoutStale,
+  });
 
   return (
     <aside className="fixed top-[52px] bottom-0 right-0 w-96 max-w-[94vw] bg-[#11141C]/95 backdrop-blur-xl border-l border-white/[0.09] text-zinc-200 shadow-2xl z-40 flex flex-col">
@@ -347,8 +359,7 @@ export const ConflictOverflowDrawer: React.FC = () => {
       </div>
 
       {/* Footer Action */}
-      {(lintReport.totalHardConflicts > 0 ||
-        (unassignedGuestIds.length > 0 && spareSeatsTotal > 0)) && (
+      {showRepairFooter && (
         <div className="p-3 border-t border-white/[0.08] bg-[#0B0E14]/90">
           <button
             type="button"
@@ -364,9 +375,7 @@ export const ConflictOverflowDrawer: React.FC = () => {
           >
             <Wrench className="w-3.5 h-3.5" />
             <span>
-              {activeTab === 'overflow'
-                ? 'Auto-Place via Surgical Repair'
-                : '1-Click Surgical Repair'}
+              {activeTab === 'overflow' ? 'Run Surgical Repair' : '1-Click Surgical Repair'}
             </span>
             <Flame className="w-3.5 h-3.5 opacity-80" />
           </button>
