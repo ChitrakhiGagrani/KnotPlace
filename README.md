@@ -83,7 +83,7 @@ At an outdoor or semi-enclosed Indian winter wedding:
   - Protected by 128-bit `editToken` (stored as SHA-256 `editTokenHash`), optimistic `version` locking (`409 Conflict` detection), 30-day Unix-seconds TTL, and **Shared View-Only Mode** with 1-click **Save as My Copy (Fork)**.
 - **Async `202` Step Functions RSVP Pipeline:**
   - `POST /rsvp` returns `202 Accepted` immediately and triggers the **Claim-Check AWS Step Functions** workflow (`ParseAndValidateRsvp` → `Choice` branch → `ThermalRepairAndPersist` with `Catch` fallback), while the UI polls `GET /rsvp/{executionId}` every `500 ms` with live progress stages (`Starting Workflow` → `Parsing RSVP` → `Running Thermal Repair` → `Saved to DynamoDB`) and `AbortController` cancellation.
-  - Runs completely offline inside **LocalStack + Docker** with zero AWS account required (see [next step.md](./next%20step.md)).
+  - Runs completely offline inside **LocalStack + Docker** with zero AWS account required (see setup below).
 
 ---
 
@@ -253,4 +253,12 @@ npm run aws:local:test
 npm run dev
 ```
 
-For real AWS deployment steps (**SAM + Amplify**), see [next step.md](./next%20step.md) and [idea.md](./idea.md).
+### Deploy to AWS Production (SAM + Amplify)
+
+```bash
+# Deploy API Gateway, DynamoDB, 5 Lambdas & Step Functions via AWS SAM
+sam build --template-file aws/template.yaml
+sam deploy --guided --stack-name knotplace-winter-hacks
+```
+
+Set `VITE_AWS_API_URL` in AWS Amplify to the SAM `ApiUrl` output and configure an SPA rewrite (`/index.html`, `200`). See [`aws/template.yaml`](./aws/template.yaml), [`amplify.yml`](./amplify.yml), and [`idea.md`](./idea.md) for architecture details.

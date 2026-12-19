@@ -7,4 +7,3 @@ public
 .env*
 docker-compose.localstack.yml
 amplify.yml
-vercel.json
