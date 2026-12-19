@@ -1,5 +1,7 @@
 # KnotPlace — Shaadi Seating Solver
 
+**Live App:** [https://knotplace.amplify.app](https://knotplace.amplify.app)
+
 An interactive **2D Konva CAD + 3D Three.js (`@react-three/fiber`) Winter Wedding Seating Simulator & Constraint Solver** built to seat **400 guests** across thermal, draught, wheelchair accessibility, Mandap sightline, acoustic, and family-rivalry constraints.
 
 ## The Problem
@@ -42,7 +44,7 @@ At an outdoor or semi-enclosed Indian winter wedding:
 
 ## Live Deployment
 
-- **Live AWS Amplify URL:** `https://<your-branch>.<your-app-id>.amplifyapp.com` *(placeholder — replace after connecting Amplify in Step 3 of `next step.md`)*
+- **Live AWS Amplify URL:** [https://knotplace.amplify.app](https://knotplace.amplify.app)
 
 ---
 

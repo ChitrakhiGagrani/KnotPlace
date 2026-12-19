@@ -1,6 +1,6 @@
 # Next Steps & Changelog: AWS Serverless Deployment (Winter Hacks)
 
-> **Status:** AWS Serverless Architecture Hardening & Deployment Readiness pass is **complete** on `main`. LocalStack Docker (`4.12`) + Node 22 Lambdas + Async Step Functions (`202 Accepted` + Claim-Check + `Choice`/`Catch`) + `editToken` + Optimistic Locking + Amplify CI are verified and ready for live AWS deployment.
+> **Status:** AWS Serverless Architecture Hardening & Live AWS Deployment are **complete** on `main`. LocalStack Docker (`4.12`) + Node 22 Lambdas + Async Step Functions (`202 Accepted` + Claim-Check + `Choice`/`Catch`) + `editToken` + Optimistic Locking + Amplify CI are verified and deployed live at [https://knotplace.amplify.app](https://knotplace.amplify.app).
 
 ---
 
@@ -63,7 +63,7 @@ sam deploy --guided --stack-name knotplace-winter-hacks
 ```
 - When prompted:
   - Set `StageName` = `prod`
-  - Set `CorsAllowedOrigin` = `*` initially (then re-deploy with your exact `https://<branch>.<app-id>.amplifyapp.com` URL once Amplify is created)
+  - Set `CorsAllowedOrigin` = `*` initially (then re-deploy with `https://knotplace.amplify.app` once Amplify is created)
   - Accept creation of IAM roles and unauthenticated public API access if prompted.
 - Copy the **`ApiUrl`** CloudFormation output (e.g., `https://<api-id>.execute-api.<region>.amazonaws.com/prod`).
 
@@ -76,7 +76,7 @@ sam deploy --guided --stack-name knotplace-winter-hacks
    - **Source address:** `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>`
    - **Target address:** `/index.html`
    - **Type:** `200 (Rewrite)`
-5. Trigger a redeploy on Amplify so `VITE_AWS_API_URL` is baked into `dist/`, then update [`README.md`](./README.md) with your live Amplify URL and lock `CorsAllowedOrigin` on the SAM stack:
+5. Trigger a redeploy on Amplify so `VITE_AWS_API_URL` is baked into `dist/`, update [`README.md`](./README.md) with `https://knotplace.amplify.app` *(done)*, and lock `CorsAllowedOrigin` on the SAM stack:
 ```bash
-sam deploy --stack-name knotplace-winter-hacks --parameter-overrides CorsAllowedOrigin=https://<your-amplify-domain>
+sam deploy --stack-name knotplace-winter-hacks --parameter-overrides CorsAllowedOrigin=https://knotplace.amplify.app
 ```
